@@ -137,7 +137,6 @@ class Editor:
         self.font_size = max(12, min(60, int(self.options.get("font_size", 23))))
         self.reload_fonts()
         self.scroll = 0.0
-        self.help = False
         self.popup_memory = None
         self.cache = {}
 
@@ -172,13 +171,12 @@ class Editor:
             if left <= 0:
                 break
 
-    def draw(self, screen, seconds, paused, dt, message=""):
+    def draw(self, screen, seconds, paused, dt):
         pg = self.pg
         w, h = screen.get_size()
         index, count, last_tick = self.timeline.state(seconds)
-        top, bottom, gutter = 122, h - 29, 94
-        minimap = bool(self.options.get("show_minimap", True)) and w >= 950
-        right = w - (100 if minimap else 20)
+        top, bottom, gutter = 36, h - 28, 82
+        right = w - 28
         visible_rows = max(1, (bottom - top) // self.line_h)
         target = max(0, index - visible_rows + 3) * self.line_h
         if dt == 0 or abs(self.scroll - target) > h:
@@ -193,10 +191,6 @@ class Editor:
         cursor_width = self.font.size(typed)[0]
         horizontal = max(0, cursor_width - (right - gutter - 45))
         screen.set_clip(pg.Rect(0, top - 4, w, bottom - top))
-        band = pg.Surface((right - 10, self.line_h), pg.SRCALPHA)
-        band.fill((135, 170, 215, 15))
-        screen.blit(band, (10, active_y - 5))
-        pg.draw.line(screen, "#334052", (76, top - 4), (76, bottom))
         first = max(0, int(self.scroll / self.line_h) - 1)
         for i in range(first, index + 1):
             line = self.timeline.lines[i]
@@ -205,10 +199,7 @@ class Editor:
                 continue
             number = f"{i + 1:02d}"
             self.label(screen, number, (60 - self.small.size(number)[0], y + 5), "#dce5f4" if i == index else "#718099", self.small)
-            screen.set_clip(pg.Rect(82, top - 4, right - 82, bottom - top))
-            for level in range(line.indent):
-                gx = gutter + level * indent_size * self.space - horizontal
-                pg.draw.line(screen, "#354052", (gx, y - 5), (gx, y + self.line_h - 5))
+            screen.set_clip(pg.Rect(gutter, top - 4, right - gutter, bottom - top))
             x = gutter + line.indent * indent_size * self.space - horizontal
             self.draw_text(screen, line.text, count if i == index else len(line.text), x, y)
             screen.set_clip(pg.Rect(0, top - 4, w, bottom - top))
@@ -222,7 +213,7 @@ class Editor:
         if cursor_visible and seconds >= 0:
             pg.draw.rect(screen, "#e7edf8", (cursor_x, active_y + 1, 2, self.font.get_height()))
         screen.set_clip(None)
-        completion = self.timeline.completion(index, count) if not paused else None
+        completion = self.timeline.completion(index, count) if not paused and self.options.get("autocomplete", False) else None
         if completion:
             self.popup_memory = (completion, seconds, index)
         elif self.popup_memory:
@@ -231,32 +222,8 @@ class Editor:
                 completion = old
             else:
                 self.popup_memory = None
-        if completion and self.options.get("autocomplete", True) and seconds >= 0:
+        if completion and self.options.get("autocomplete", False) and seconds >= 0:
             self.draw_popup(screen, completion, cursor_x, active_y, right, bottom)
-        if minimap:
-            self.draw_minimap(screen, index, count, w, top, bottom)
-        # Editor chrome stays opaque for readability over any background.
-        pg.draw.rect(screen, "#151b26", (0, 0, w, 40))
-        self.label(screen, "LYRIC / CODE", (20, 11), "#d9e4f4")
-        self.label(screen, "File    Edit    View    Run", (165, 11), "#8594ad")
-        self.label(screen, "F1  Help", (w - 80, 11))
-        pg.draw.rect(screen, "#111722", (0, 40, w, 42))
-        tab_name = self.options.get("tab_name", "our_story.js")
-        tab_w = min(w - 30, max(215, self.ui.size(tab_name)[0] + 65))
-        pg.draw.rect(screen, "#202a39", (0, 40, tab_w, 42))
-        pg.draw.line(screen, "#7dd3fc", (0, 40), (tab_w, 40), 2)
-        self.label(screen, "JS", (20, 54), "#f2ce75", self.small)
-        self.label(screen, tab_name, (50, 53), "#e6edf8")
-        pg.draw.rect(screen, "#18202d", (0, 82, w, 28))
-        self.label(screen, f"lyrics  >  {tab_name}  >  ourStory", (22, 87), "#8e9eb8")
-        pg.draw.rect(screen, "#172333", (0, h - 29, w, 29))
-        state = "PAUSED" if paused else "READY" if seconds < 0 else "FINISHED" if seconds > self.timeline.end + 1 else "PLAYING"
-        self.label(screen, f"> {state}    {max(0, seconds):06.1f}s", (16, h - 22), "#a9d8ee", self.small)
-        self.label(screen, f"Ln {max(1, index + 1)}, Col {len(typed) + 1}    UTF-8    JavaScript", (max(260, w - 370), h - 22), "#a9b9cf", self.small)
-        if message:
-            self.label(screen, message[:110], (100, h - 55), "#eac18a")
-        if self.help:
-            self.draw_help(screen)
 
     def draw_popup(self, screen, completion, x, y, right, bottom):
         pg = self.pg
@@ -267,7 +234,7 @@ class Editor:
         x = max(88, min(x - self.font.size(prefix)[0], right - width))
         y = y + self.font.get_height() + 6
         if y + height > bottom:
-            y = max(113, y - height - self.line_h - 10)
+            y = max(32, y - height - self.line_h - 10)
         shadow = pg.Surface((width + 10, height + 10), pg.SRCALPHA)
         shadow.fill((0, 0, 0, 80))
         screen.blit(shadow, (x + 3, y + 3))
@@ -279,29 +246,6 @@ class Editor:
             self.label(screen, "f", (x + 12, y + 6 + row_h * i), "#c7a4f1", self.small)
             self.label(screen, word, (x + 34, y + 6 + row_h * i), "#e4edf8", self.small)
         self.label(screen, "suggestion", (x + 12, y + height - 23), "#899bb4", self.small)
-
-    def draw_minimap(self, screen, index, count, w, top, bottom):
-        pg = self.pg
-        pg.draw.line(screen, "#344052", (w - 91, top), (w - 91, bottom - 8))
-        step = min(6, (bottom - top - 20) / max(1, len(self.timeline.lines)))
-        for i in range(index + 1):
-            line = self.timeline.lines[i]
-            x = w - 80 + min(20, line.indent * 4)
-            length = len(line.text) if i < index else count
-            pg.draw.line(screen, "#91b6d2" if i == index else "#54647c", (x, top + i * step), (x + min(55, length), top + i * step), 2)
-
-    def draw_help(self, screen):
-        pg = self.pg
-        w, h = screen.get_size()
-        rect = pg.Rect((w - 540) // 2, (h - 310) // 2, 540, 310)
-        veil = pg.Surface((w, h), pg.SRCALPHA)
-        veil.fill((0, 0, 0, 160))
-        screen.blit(veil, (0, 0))
-        pg.draw.rect(screen, "#202a39", rect, border_radius=10)
-        items = ["LYRIC CODE / SHORTCUTS", "Space        Pause / resume", "R            Restart", "Left / Right Seek -5s / +5s", "F11          Fullscreen", "Ctrl + +/-   Font size", "F5           Reload config and lyrics", "Esc          Close help / exit", "F1           Toggle this panel"]
-        for i, item in enumerate(items):
-            self.label(screen, item, (rect.x + 28, rect.y + 22 + i * 30), "#dce7f5" if i == 0 else "#a9bbd3", self.small)
-
 
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -329,11 +273,13 @@ def run():
     pg.font.init()
     fullscreen = window.get("fullscreen", False) and not args.screenshot
     size = max(720, int(window.get("width", 1280))), max(480, int(window.get("height", 800)))
-    screen = pg.display.set_mode(size, pg.FULLSCREEN if fullscreen else pg.RESIZABLE)
+    window_flags = pg.NOFRAME if window.get("borderless", False) else pg.RESIZABLE
+    screen = pg.display.set_mode(size, pg.FULLSCREEN if fullscreen else window_flags)
     pg.display.set_caption(window.get("title", "Lyric Code"))
     editor = Editor(pg, config, root, timeline)
     background = Background(media_path(root, files.get("background", "")), playback.get("background_speed", playback.get("gif_speed", 1)))
     music = Music(pg, None if args.screenshot else media_path(root, files.get("music", "")), playback.get("music_volume", 0.8))
+    last_music_error = music.error
     for note in (music.error, "Chưa có ảnh/video nền: đang dùng nền mặc định." if not background.frames and not background.video else ""):
         if note:
             print(note)
@@ -355,10 +301,7 @@ def run():
                 running = False
             elif event.type == pg.KEYDOWN:
                 if event.key == pg.K_ESCAPE:
-                    if editor.help:
-                        editor.help = False
-                    else:
-                        running = False
+                    running = False
                 elif event.key == pg.K_SPACE:
                     paused = not paused
                 elif event.key == pg.K_r:
@@ -368,26 +311,27 @@ def run():
                     seconds = max(-delay, min(timeline.end + 3, seconds + (5 if event.key == pg.K_RIGHT else -5)))
                     seek = True
                     editor.popup_memory = None
-                elif event.key == pg.K_F1:
-                    editor.help = not editor.help
                 elif event.key == pg.K_F5:
                     background.close()
                     pg.quit()
                     return "reload"
                 elif event.key == pg.K_F11:
                     fullscreen = not fullscreen
-                    screen = pg.display.set_mode((0, 0) if fullscreen else size, pg.FULLSCREEN if fullscreen else pg.RESIZABLE)
+                    screen = pg.display.set_mode((0, 0) if fullscreen else size, pg.FULLSCREEN if fullscreen else window_flags)
                 elif event.mod & pg.KMOD_CTRL and event.key in (pg.K_EQUALS, pg.K_PLUS, pg.K_MINUS, pg.K_KP_PLUS, pg.K_KP_MINUS):
                     editor.font_size = max(12, min(60, editor.font_size + (-1 if event.key in (pg.K_MINUS, pg.K_KP_MINUS) else 1)))
                     editor.reload_fonts()
             elif event.type == pg.VIDEORESIZE and not fullscreen:
                 size = max(720, event.w), max(480, event.h)
-                screen = pg.display.set_mode(size, pg.RESIZABLE)
+                screen = pg.display.set_mode(size, window_flags)
         if args.screenshot:
             seconds = args.at
         music.sync(seconds, paused, seek)
         background.draw(screen, seconds, max(0, min(1, editor.options.get("background_dim", 0.52))))
-        editor.draw(screen, seconds, paused, 0 if args.screenshot else dt, music.error)
+        editor.draw(screen, seconds, paused, 0 if args.screenshot else dt)
+        if music.error and music.error != last_music_error:
+            print(music.error, file=sys.stderr)
+        last_music_error = music.error
         pg.display.flip()
         if args.screenshot:
             args.screenshot.parent.mkdir(parents=True, exist_ok=True)

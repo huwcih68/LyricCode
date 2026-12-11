@@ -57,7 +57,7 @@ class LyricsTests(unittest.TestCase):
             with self.subTest(content=content), self.assertRaises(ValueError):
                 self.load("song.json", content)
 
-    def test_auto_code_preserves_schedule_and_escapes_exact_lyrics(self):
+    def test_auto_code_preserves_schedule_and_escapes_remaining_lyrics(self):
         original = 'Nói "xin chào" \\ rồi đi // nhé 😊'
         lines = [Line(i * 3, 2, original) for i in range(50)]
         converted = lyrics_to_code(lines, seed=42)
@@ -65,9 +65,27 @@ class LyricsTests(unittest.TestCase):
         for before, after in zip(lines, converted):
             self.assertEqual((before.at, before.duration), (after.at, after.duration))
             strings = [word for word, kind in colored_tokens(after.text) if kind == "string"]
-            self.assertEqual([json.loads(word) for word in strings], [original])
+            self.assertEqual([json.loads(word) for word in strings], [original[len("Nói "):]])
+            self.assertIn("noi", after.text)
             self.assertTrue(after.text.endswith(";"))
         self.assertGreater(len({line.text for line in converted}), 5)
+
+    def test_identifier_words_are_not_repeated_in_literal(self):
+        for seed in range(40):
+            converted = lyrics_to_code([Line(0, 2, "Một ngày thật đẹp")], seed)[0]
+            strings = [json.loads(word) for word, kind in colored_tokens(converted.text) if kind == "string"]
+            self.assertEqual(len(strings), 1)
+            remainder = strings[0]
+            expected = {"ngày thật đẹp": "mot", "thật đẹp": "motNgay", "đẹp": "motNgayThat"}
+            self.assertIn(remainder, expected)
+            self.assertTrue(converted.text.startswith((expected[remainder], "const " + expected[remainder])))
+
+    def test_short_and_nonword_lyrics_keep_punctuation(self):
+        for text in ("Ơi!", "123 hello", "😊", '"Xin chào"', "..."):
+            for seed in range(5):
+                result = lyrics_to_code([Line(0, 1, text)], seed)[0]
+                strings = [json.loads(word) for word, kind in colored_tokens(result.text) if kind == "string"]
+                self.assertEqual(strings, ["!" if text == "Ơi!" else text])
 
     def test_auto_code_seed_replays_and_does_not_mutate_input(self):
         lines = [Line(0, 1, "Nắng mai"), Line(3, 1, ""), Line(6, 2, "Ngày mới")]

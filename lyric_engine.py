@@ -68,34 +68,40 @@ def load_lyrics(path: Path, interval: float = 3, duration: float = 1.8) -> list[
 def lyrics_to_code(lines: list[Line], seed: int | str | None = None) -> list[Line]:
     """Wrap ordinary lyrics in varied display code, once per loaded song.
 
-    Keep one output row per input row, with the original schedule. JSON string
-    encoding safely handles quotes, backslashes and Vietnamese text.
+    Lyric words used for identifiers are consumed, not repeated in the string.
+    Keep one output row per input row with the original schedule.
     """
     rng = random.Random(None if seed == "random" else seed)
-    subjects = ("heart", "memory", "sky", "story", "dream", "time", "night")
-    methods = ("remember", "whisper", "keep", "find", "replay", "listen", "hold")
     previous_style = -1
     result = []
     for i, line in enumerate(lines):
         if not line.text.strip():
             result.append(line)
             continue
-        # Derive readable camelCase identifiers from the lyric, without accents.
-        normalized = unicodedata.normalize("NFD", line.text.replace("đ", "d").replace("Đ", "D"))
-        words = re.findall(r"[a-zA-Z]+", "".join(c for c in normalized if not unicodedata.combining(c)))[:3]
-        name = (words[0].lower() + "".join(w.capitalize() for w in words[1:]))[:32] if words else "lyric"
+        # Consume only leading whole words; punctuation/quotes remain intact.
+        words = []
+        consumed = 0
+        for _ in range(rng.randint(1, 3)):
+            match = re.match(r"\s*([^\W\d_]+)", line.text[consumed:])
+            if not match:
+                break
+            word = match[1]
+            normalized = unicodedata.normalize("NFD", word.replace("đ", "d").replace("Đ", "D"))
+            word = "".join(c for c in normalized if not unicodedata.combining(c))
+            # Non-Latin scripts remain readable Unicode identifiers.
+            words.append(word)
+            consumed += match.end()
+        name = words[0].lower() + "".join(w.capitalize() for w in words[1:]) if words else "lyric"
         if name in KEYWORDS | LITERALS:
             name = "lyric" + name.capitalize()
-        value = json.dumps(line.text, ensure_ascii=False)
-        subject, method = rng.choice(subjects), rng.choice(methods)
+        remainder = line.text[consumed:].lstrip() if consumed else line.text
+        value = json.dumps(remainder, ensure_ascii=False)
         styles = (
-            f"{subject}.{method}({value});",
+            f"{name}({value});" if remainder else f"{name}();",
             f"const {name}{i + 1:02d} = {value};",
-            f"{name}({value}, {{ repeat: true }});",
-            f"{subject}.then(() => {method}({value}));",
-            f"{subject}.set({{ lyric: {value} }});",
-            f"{subject}.{name}({value});",
-            f"{method}({value}).save();",
+            f"{name}({{ lyric: {value} }});",
+            f"{name}([{value}]);",
+            f"{name}(() => {value});",
         )
         # Avoid repeating the same template on adjacent nonempty lines.
         style = rng.choice([n for n in range(len(styles)) if n != previous_style])

@@ -2,6 +2,8 @@
 
 Trình diễn lời bài hát dạng code bằng Python + pygame-ce. Chạy độc lập, có nền ảnh/GIF/video, màu cú pháp, thụt dòng, số dòng tối thiểu hai chữ số, gợi ý tự hoàn thành và con trỏ. Lời bài hát chỉ được vẽ thành chữ, không được thực thi thành mã.
 
+Giao diện mặc định chỉ có code, số dòng và con trỏ trên nền phủ kín cửa sổ. Không có menu, tab, thanh trạng thái, minimap hay bảng trợ giúp. Hộp gợi ý tắt mặc định; có thể bật lại bằng `editor.autocomplete = true`. Cửa sổ có khung Windows với nút thu nhỏ, phóng to, đóng và có thể kéo/đổi kích thước (`window.borderless = false`). Esc thoát, F11 toàn màn hình. Đặt `borderless = true` để ẩn khung Windows. Lỗi nhạc hiển thị trong terminal.
+
 ## Chạy trên Windows
 
 Cần Python 3.11 trở lên. Mở terminal tại thư mục dự án:
@@ -51,14 +53,14 @@ Một ngày thật đẹp
 Nụ cười dưới ánh nắng
 ```
 
-Chương trình giữ nguyên câu chữ bên trong chuỗi và chọn ngẫu nhiên mẫu như:
+Chương trình lấy 1–3 từ đầu làm tên hàm/biến và chỉ đặt phần lời còn lại trong chuỗi, ví dụ:
 
 ```javascript
-heart.remember("Một ngày thật đẹp");
-const nuCuoiDuoi02 = "Nụ cười dưới ánh nắng";
+motNgay("thật đẹp");
+const nuCuoi02 = "dưới ánh nắng";
 ```
 
-Có 7 mẫu câu lệnh, tên hàm/biến lấy từ lời hoặc danh sách tên có sẵn, thụt dòng thay đổi tự động. Mỗi dòng đầu vào vẫn là một dòng trình diễn, giữ nguyên timestamp và thời lượng gõ. File nguồn không bị sửa. Chế độ này tạo code trang trí bằng mẫu, không dùng AI phân tích ý nghĩa.
+Có 5 mẫu câu lệnh, tên hàm/biến lấy từ lời, thụt dòng thay đổi tự động. Các từ đã dùng trong tên không được in lặp lại trong chuỗi; tên chuyển sang camelCase không dấu, phần lời còn lại giữ dấu và dấu câu. Nếu câu bắt đầu bằng số/ký hiệu thì dùng tên dự phòng `lyric` và giữ nguyên câu trong chuỗi. Mỗi dòng đầu vào vẫn là một dòng trình diễn, giữ nguyên timestamp và thời lượng gõ. File nguồn không bị sửa. Chế độ này tạo code trang trí bằng mẫu, không dùng AI phân tích ý nghĩa.
 
 Trong config.toml:
 
@@ -108,8 +110,7 @@ Hoặc `lyrics = "assets/song.txt"`, mỗi dòng một câu. Khoảng thời gia
 | F11 | Toàn màn hình |
 | Ctrl + / Ctrl - | Tăng / giảm cỡ chữ |
 | F5 | Nạp lại cấu hình, ảnh và lời; phát lại |
-| F1 | Hiện / ẩn trợ giúp |
-| Esc | Đóng trợ giúp hoặc thoát |
+| Esc | Thoát |
 
 Khả năng tua nhạc phụ thuộc định dạng và codec SDL_mixer. Nếu codec không hỗ trợ tua, có thông báo và nhạc dừng; nhấn R để phát lại đồng bộ từ đầu. MP3 hoặc OGG phù hợp hơn WAV cho thao tác tua. Mốc lời dùng đồng hồ đơn điệu; nếu làm video cần canh thật sát âm thanh, kiểm tra và điều chỉnh timestamp theo file nhạc bạn dùng.
 
@@ -117,14 +118,12 @@ Khả năng tua nhạc phụ thuộc định dạng và codec SDL_mixer. Nếu c
 
 Sửa `[editor]` trong config.toml:
 
-- `tab_name`: tên tab mô phỏng.
 - `font`: đường dẫn `.ttf` có tiếng Việt, hoặc để trống để tìm Cascadia Code / Consolas / font mono hệ thống.
 - `font_size`, `line_spacing`, `indent_spaces`: cỡ chữ, giãn dòng, độ thụt.
 - `background_dim`: từ 0 đến 1.
 - `active_typing_ms`: khoảng giữ con trỏ sáng sau ký tự cuối, mặc định 420 ms. Biến `is_actively_typing` nằm trong `Editor.draw()` ở main.py.
 - `cursor_blink_ms`: chu kỳ một pha sáng/tắt khi nghỉ.
 - `autocomplete`, `autocomplete_hold_ms`: bật gợi ý, thời gian giữ hộp sau khi hoàn tất từ.
-- `show_minimap`: sơ đồ code nhỏ bên phải (ẩn khi cửa sổ hẹp).
 
 Câu dài tự cuộn ngang để giữ con trỏ trong vùng nhìn; nhiều dòng tự cuộn dọc. Đây là cửa sổ trình diễn, chưa phải editor cho phép sửa chữ trực tiếp.
 

@@ -1,6 +1,6 @@
 # Đường dẫn tương đối tính từ thư mục chứa file config.toml này.
 [files]
-background = "assets/video.mp4" # Ảnh, GIF hoặc video: "assets/background.mp4"
+background = "assets/f6f54a5e83caddafaae56b69cd05e72d-upscaled.jpg" # Ảnh, GIF hoặc video: "assets/background.mp4"
 lyrics = "assets/lyrics.txt"        # Nhập lời bình thường, mỗi dòng một câu
 music = ""                          # Ví dụ: "assets/song.mp3"; để trống nếu chưa có
 
@@ -14,9 +14,9 @@ width = 1280
 height = 800
 fps = 60
 fullscreen = false
+borderless = false    # Khung Windows với nút thu nhỏ, phóng to và đóng
 
 [editor]
-tab_name = "our_story.js"
 font = ""              # Có thể điền đường dẫn font .ttf có hỗ trợ tiếng Việt
 font_size = 23
 line_spacing = 1.65
@@ -24,9 +24,8 @@ indent_spaces = 4
 background_dim = 0.52   # 0 = sáng nguyên bản, 1 = tối hoàn toàn
 cursor_blink_ms = 530
 active_typing_ms = 420  # Con trỏ luôn hiện trong lúc đang gõ
-autocomplete = true
+autocomplete = false  # Chỉ code và nền; true để bật lại hộp gợi ý khi gõ
 autocomplete_hold_ms = 210
-show_minimap = true
 
 [playback]
 start_delay = 1.5       # Chờ trước khi bắt đầu cả lời và nhạc
