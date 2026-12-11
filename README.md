@@ -108,6 +108,8 @@ Hoặc `lyrics = "assets/song.txt"`, mỗi dòng một câu. Khoảng thời gia
 
 ## Điều khiển
 
+Mặc định cửa sổ mở ở trạng thái phóng to (`window.maximized = true`), vẫn có nút thu nhỏ, khôi phục và đóng của Windows. `fullscreen = false` giữ thanh tiêu đề; F11 chuyển sang chế độ toàn màn hình sẽ ẩn thanh này, nhấn F11 lần nữa để trở lại.
+
 | Phím | Chức năng |
 | --- | --- |
 | Space | Tạm dừng / tiếp tục cả nhạc, chữ và GIF/video |

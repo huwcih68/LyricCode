@@ -272,11 +272,14 @@ def run():
     timeline = Timeline(lines)
     pg.display.init()
     pg.font.init()
-    fullscreen = window.get("fullscreen", True) and not args.screenshot
+    fullscreen = window.get("fullscreen", False) and not args.screenshot
     size = max(720, int(window.get("width", 1280))), max(480, int(window.get("height", 800)))
     window_flags = pg.NOFRAME if window.get("borderless", False) else pg.RESIZABLE
     screen = pg.display.set_mode((0, 0) if fullscreen else size, pg.FULLSCREEN if fullscreen else window_flags)
     pg.display.set_caption(window.get("title", "Lyric Code"))
+    if window.get("maximized", True) and not fullscreen and not args.screenshot and not window.get("borderless", False):
+        from pygame._sdl2 import Window
+        Window.from_display_module().maximize()
     editor = Editor(pg, config, root, timeline)
     background = Background(media_path(root, files.get("background", "")), playback.get("background_speed", playback.get("gif_speed", 1)))
     music = Music(pg, None if args.screenshot else media_path(root, files.get("music", "")), playback.get("music_volume", 0.8))
@@ -324,7 +327,9 @@ def run():
                     editor.reload_fonts()
             elif event.type == pg.VIDEORESIZE and not fullscreen:
                 size = max(720, event.w), max(480, event.h)
-                screen = pg.display.set_mode(size, window_flags)
+                # SDL already resized the display surface. Recreating the window
+                # here would discard the native maximized state.
+                screen = pg.display.get_surface()
         if args.screenshot:
             seconds = args.at
         music.sync(seconds, paused, seek)
