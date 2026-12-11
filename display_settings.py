@@ -6,7 +6,7 @@ from timing_project import atomic_text
 
 
 DEFAULTS = {"aspect_ratio": "auto", "code_x": 0.0, "code_y": 0.0,
-            "code_scale_x": 1.0, "code_scale_y": 1.0}
+            "code_scale_x": 1.0, "code_scale_y": 1.0, "palette": "classic"}
 
 
 def stage_rect(width, height, aspect="auto"):
@@ -33,7 +33,7 @@ def render_frame(screen, editor, background, seconds, paused, dt):
         editor.stage_surface = pg.Surface(size)
     stage = editor.stage_surface
     opts = editor.options
-    background.draw(stage, seconds, max(0, min(1, opts.get("background_dim", .52))),
+    background.draw(stage, seconds, max(0, min(1, editor.cfg.get("display", {}).get("background_dim", opts.get("background_dim", .52)))),
                     editor.cfg.get("display", {}).get("background_fit", opts.get("background_fit", "contain")))
     editor.draw(stage, seconds, paused, dt)
     screen.blit(pg.transform.smoothscale(stage, rect[2:]), rect[:2])

@@ -21,6 +21,7 @@ from lyric_engine import Timeline, lyrics_to_code
 from timing_project import TimingProject, update_file_config
 from audio_waveform import WaveformJob
 from display_settings import DEFAULTS, stage_rect, render_frame, save_display_config
+from code_palettes import PALETTES, get_palette
 
 
 STYLE = """
@@ -70,6 +71,7 @@ class Preview(QWidget):
         self.owner = owner
         self.editable = editable
         self.drag = None
+        self.last_paint = time.perf_counter()
         self.setMouseTracking(editable)
         self.editor = self.background = self.surface = None
         self.setMinimumSize(480, 270)
@@ -87,8 +89,11 @@ class Preview(QWidget):
             size = max(1, self.width()), max(1, self.height())
             if self.surface is None or self.surface.get_size() != size:
                 self.surface = pg.Surface(size)
+            now = time.perf_counter()
+            dt = min(.1, now - self.last_paint)
+            self.last_paint = now
             render_frame(self.surface, self.editor, self.background, self.owner.seconds,
-                         not self.owner.playing, .016)
+                         not self.owner.playing, dt)
             data = pg.image.tobytes(self.surface, "RGB")
             frame = QImage(data, *size, size[0] * 3, QImage.Format_RGB888)
             painter.drawImage(0, 0, frame)
@@ -460,6 +465,7 @@ class Studio(QMainWindow):
         if self.music_path:
             self.load_audio(self.music_path)
         self.timer = QTimer(self)
+        self.timer.setTimerType(Qt.PreciseTimer)
         self.timer.setInterval(16)
         self.timer.timeout.connect(self.tick)
         self.timer.start()
@@ -486,6 +492,21 @@ class Studio(QMainWindow):
         self.fit_combo.setCurrentIndex(max(0, self.fit_combo.findData(self.display_options.get("background_fit", self.config.get("editor", {}).get("background_fit", "contain")))))
         self.fit_combo.currentIndexChanged.connect(self.change_background_fit)
         form.addRow("Cách đặt ảnh nền", self.fit_combo)
+        self.palette_combo = QComboBox()
+        for name, (label, colors) in PALETTES.items():
+            self.palette_combo.addItem(label, name)
+        self.palette_combo.setCurrentIndex(max(0, self.palette_combo.findData(self.display_options["palette"])))
+        self.palette_combo.currentIndexChanged.connect(lambda _: self.change_display({"palette": self.palette_combo.currentData()}))
+        form.addRow("Bộ màu code", self.palette_combo)
+        self.palette_sample = QLabel()
+        form.addRow("Màu xem trước", self.palette_sample)
+        self.update_palette_sample()
+        self.dim_spin = QDoubleSpinBox()
+        self.dim_spin.setRange(0, 100)
+        self.dim_spin.setSuffix(" %")
+        self.dim_spin.setValue(self.display_options.get("background_dim", self.config.get("editor", {}).get("background_dim", .52)) * 100)
+        self.dim_spin.valueChanged.connect(lambda value: self.change_display({"background_dim": value / 100}))
+        form.addRow("Làm tối nền", self.dim_spin)
         self.display_spins = {}
         for key, label in (("code_x", "Vị trí ngang (%)"), ("code_y", "Vị trí dọc (%)"),
                            ("code_scale_x", "Chiều rộng code (%)"), ("code_scale_y", "Chiều cao code (%)")):
@@ -506,7 +527,14 @@ class Studio(QMainWindow):
             buttons.addWidget(button)
         buttons.addStretch()
         controls.addLayout(buttons)
-        layout.addLayout(controls)
+        controls_widget = QWidget()
+        controls_widget.setLayout(controls)
+        controls_scroll = QScrollArea()
+        controls_scroll.setWidgetResizable(True)
+        controls_scroll.setWidget(controls_widget)
+        controls_scroll.setMinimumHeight(160)
+        controls_scroll.setMaximumHeight(335)
+        layout.addWidget(controls_scroll)
         self.display_preview = Preview(self, editable=True)
         layout.addWidget(self.display_preview, 1)
         self.tabs.addTab(page, "Display Setting")
@@ -514,6 +542,15 @@ class Studio(QMainWindow):
     def change_background_fit(self):
         fit = self.fit_combo.currentData()
         self.change_display({"background_fit": fit})
+
+    def update_palette_sample(self):
+        name = self.display_options.get("palette", "classic")
+        colors = get_palette(name)
+        background = "#f5f1eb" if name in ("daylight", "forest", "berry") else "#142032"
+        self.palette_sample.setStyleSheet(f"background: {background}; padding: 6px; border-radius: 4px;")
+        self.palette_sample.setText(' '.join(f'<span style="color:{colors[kind]}">{text}</span>'
+            for kind, text in (("keyword", "const"), ("variable", "lyric"), ("operator", "="),
+                               ("function", "hello"), ("bracket", "("), ("string", '&quot;Nắng mai&quot;'), ("bracket", ");"))))
 
     def change_display(self, values):
         for key, value in values.items():
@@ -527,6 +564,10 @@ class Studio(QMainWindow):
         self.aspect_combo.blockSignals(True)
         self.aspect_combo.setCurrentIndex(self.aspect_combo.findData(self.display_options["aspect_ratio"]))
         self.aspect_combo.blockSignals(False)
+        self.palette_combo.blockSignals(True)
+        self.palette_combo.setCurrentIndex(max(0, self.palette_combo.findData(self.display_options["palette"])))
+        self.palette_combo.blockSignals(False)
+        self.update_palette_sample()
         self.preview.update()
         self.display_preview.update()
         self.status.setText("Hiển thị đã áp dụng — bấm Lưu hiển thị để dùng cho lần mở sau.")
@@ -704,6 +745,7 @@ class Studio(QMainWindow):
             self.last_tick = time.perf_counter()
             if self.music_path:
                 self.player.setPosition(round(self.seconds * 1000))
+                self.audio_clock = (self.player.position(), time.perf_counter())
                 self.player.play()
             self.play_button.setText("⏸ Tạm dừng")
 
@@ -716,6 +758,7 @@ class Studio(QMainWindow):
     def seek(self, seconds):
         self.seconds = max(0, min(seconds, self.total_duration))
         self.player.setPosition(round(self.seconds * 1000))
+        self.audio_clock = (self.player.position(), time.perf_counter())
         self.last_tick = time.perf_counter()
         self.tick()
 
@@ -723,7 +766,18 @@ class Studio(QMainWindow):
         now = time.perf_counter()
         if self.playing:
             if self.music_path:
-                self.seconds = self.player.position() / 1000
+                raw = self.player.position()
+                last_raw, sampled_at = getattr(self, "audio_clock", (raw, now))
+                if raw != last_raw:
+                    sampled_at = now
+                self.audio_clock = raw, sampled_at
+                # Qt audio positions arrive less often than display frames.
+                # Interpolate briefly between samples while audio is running.
+                elapsed = min(.08, max(0, now - sampled_at)) if (
+                    self.player.playbackState() == QMediaPlayer.PlayingState
+                    and self.player.mediaStatus() == QMediaPlayer.BufferedMedia) else 0
+                estimate = raw / 1000 + elapsed
+                self.seconds = estimate if abs(estimate - self.seconds) > .15 else max(self.seconds, estimate)
             else:
                 self.seconds += now - self.last_tick
             if self.seconds >= self.total_duration:
@@ -747,8 +801,7 @@ class Studio(QMainWindow):
             self.pause()
 
     def audio_position_changed(self, milliseconds):
-        if self.playing:
-            self.seconds = milliseconds / 1000
+        self.audio_clock = milliseconds, time.perf_counter()
 
     def audio_duration_changed(self, milliseconds):
         self.canvas.audio_duration = milliseconds / 1000

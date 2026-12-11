@@ -12,14 +12,10 @@ import tomllib
 from lyric_engine import Timeline, colored_tokens, load_lyrics, lyrics_to_code
 from video_background import VIDEO_EXTENSIONS, VideoFrames
 from display_settings import render_frame
+from code_palettes import get_palette
 
 BASE = Path(__file__).resolve().parent
-COLORS = {
-    "comment": "#86a778", "string": "#e9bb96", "number": "#b5cea8",
-    "keyword": "#c792ea", "literal": "#75baff", "function": "#82d9ef",
-    "variable": "#e69aa5", "other": "#d4d9e3",
-    "operator": "#89ddff", "bracket": "#e8cc80",
-}
+COLORS = get_palette("classic")
 
 
 def media_path(root: Path, value: str) -> Path | None:
@@ -151,6 +147,7 @@ class Editor:
         self.scroll = 0.0
         self.popup_memory = None
         self.cache = {}
+        self.label_cache = {}
 
     def reload_fonts(self):
         pg = self.pg
@@ -165,9 +162,16 @@ class Editor:
         self.line_h = int(self.font_size * max(1.1, self.options.get("line_spacing", 1.65)))
         self.space = self.font.size(" ")[0]
         self.cache = {}
+        self.label_cache = {}
 
     def label(self, screen, text, pos, color="#a9b4c9", font=None):
-        image = (font or self.ui).render(text, True, color)
+        font = font or self.ui
+        key = id(font), text, color
+        if key not in self.label_cache:
+            if len(self.label_cache) >= 2048:
+                self.label_cache.clear()
+            self.label_cache[key] = font.render(text, True, color)
+        image = self.label_cache[key]
         screen.blit(image, pos)
         return image.get_width()
 
@@ -178,13 +182,14 @@ class Editor:
         for word, kind in self.cache[full]:
             part = word[:max(0, left)]
             if part:
-                x += self.label(screen, part, (x, y), COLORS[kind], self.font)
+                x += self.label(screen, part, (x, y), self.colors[kind], self.font)
             left -= len(word)
             if left <= 0:
                 break
 
     def draw(self, screen, seconds, paused, dt):
         settings = self.cfg.get("display", {})
+        self.colors = get_palette(settings.get("palette", "classic"))
         x, y = settings.get("code_x", 0), settings.get("code_y", 0)
         sx, sy = settings.get("code_scale_x", 1), settings.get("code_scale_y", 1)
         if (x, y, sx, sy) == (0, 0, 1, 1):
@@ -247,7 +252,7 @@ class Editor:
             if y > bottom or y < top - self.line_h:
                 continue
             number = f"{i + 1:02d}"
-            self.label(screen, number, (60 - self.small.size(number)[0], y + 5), "#dce5f4" if i == index else "#718099", self.small)
+            self.label(screen, number, (60 - self.small.size(number)[0], y + 5), self.colors["active_line"] if i == index else self.colors["line"], self.small)
             screen.set_clip(pg.Rect(gutter, top - 4, right - gutter, bottom - top))
             x = gutter + line.indent * indent_size * self.space - horizontal
             self.draw_text(screen, line.text, count if i == index else len(line.text), x, y)
@@ -259,8 +264,9 @@ class Editor:
         idle_ms = max(0, now_ms - last_tick * 1000 - self.options.get("active_typing_ms", 420)) if math.isfinite(last_tick) else max(0, now_ms)
         cursor_visible = is_actively_typing or int(idle_ms / blink_ms) % 2 == 0
         cursor_x = gutter + cursor_width - horizontal
+        cursor_x = self.smooth_cursor_x(cursor_x, index, count, seconds, paused or dt == 0)
         if cursor_visible and seconds >= 0:
-            pg.draw.rect(screen, "#e7edf8", (cursor_x, active_y + 1, 2, self.font.get_height()))
+            pg.draw.rect(screen, self.colors["cursor"], (round(cursor_x), active_y + 1, 2, self.font.get_height()))
         screen.set_clip(None)
         completion = self.timeline.completion(index, count) if not paused and self.options.get("autocomplete", False) else None
         if completion:
@@ -273,6 +279,26 @@ class Editor:
                 self.popup_memory = None
         if completion and self.options.get("autocomplete", False) and seconds >= 0:
             self.draw_popup(screen, completion, cursor_x, active_y, right, bottom)
+
+    def smooth_cursor_x(self, target, index, count, seconds, exact=False):
+        """Ease each character step without changing the lyric clock."""
+        if exact or index < 0 or count <= 0:
+            return target
+        events = self.timeline.events[index]
+        at = events[count - 1]
+        # Instant decorative characters and a new line must not leave a trail.
+        previous_at = events[count - 2] if count > 1 else self.timeline.starts[index]
+        if at <= previous_at:
+            return target
+        next_gap = events[count] - at if count < len(events) else .065
+        span = min(.065, max(0, next_gap))
+        if span <= 0:
+            return target
+        progress = max(0, min(1, (seconds - at) / span))
+        progress = progress * progress * (3 - 2 * progress)
+        text = self.timeline.lines[index].text
+        step = self.font.size(text[:count])[0] - self.font.size(text[:count - 1])[0]
+        return target - step * (1 - progress)
 
     def draw_popup(self, screen, completion, x, y, right, bottom):
         pg = self.pg

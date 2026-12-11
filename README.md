@@ -12,6 +12,10 @@ Kéo trong khung viền xanh ôm khối code để di chuyển toàn bộ các d
 
 Thay đổi áp dụng ngay. Bấm **Lưu hiển thị** để ghi vào `[display]` trong config.toml cho lần chạy sau; **Khôi phục hiển thị** đưa vị trí, kích thước và tỉ lệ về mặc định. **Ctrl+Shift+S** lưu cả thời gian, file nhạc và hiển thị. Khi đóng cửa sổ có thay đổi chưa lưu, ứng dụng hỏi lưu.
 
+**Bộ màu code** có 7 lựa chọn: Classic, Ocean, Sakura, Amber cho nền tối; Daylight, Forest, Berry cho nền sáng. Mỗi bộ đổi cả màu cú pháp, số dòng và con trỏ gõ; ô mẫu và khung xem trước cập nhật ngay. Với ảnh sáng, giảm **Làm tối nền** để dùng các bộ chữ đậm. Bấm **Lưu hiển thị** để lưu cả bộ màu và mức làm tối nền. Trình chiếu, bản xem trước và ảnh xuất dùng cùng bộ màu.
+
+Con trỏ gõ chuyển nhẹ giữa các ký tự. Đồng hồ phát được nội suy ngắn giữa các lần Qt cập nhật vị trí nhạc để giảm khựng, vẫn bám mốc lời; khi tạm dừng hoặc xuất ảnh, con trỏ nằm đúng vị trí ký tự.
+
 ## Chỉnh thời gian theo MP3
 
 1. Chạy `run.bat`, nhấn **Ctrl+S**, chọn tab **Cài đặt thời gian**.
