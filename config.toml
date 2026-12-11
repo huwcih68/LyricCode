@@ -40,9 +40,11 @@ background_speed = 1.0 # Tốc độ GIF/video; 1 = bình thường, 0.5 = chậ
 
 [display]
 aspect_ratio = "auto"
-code_x = 0.2518401682439537
-code_y = 0.15206611570247935
-code_scale_x = 0.5
-code_scale_y = 0.5
+code_x = 0.0706102395771165
+code_y = 0.06735822171558851
+code_scale_x = 0.8052263620086964
+code_scale_y = 0.7876489028213166
 background_fit = "cover"
+
+
 

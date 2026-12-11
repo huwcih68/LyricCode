@@ -111,11 +111,11 @@ def lyrics_to_code(lines: list[Line], seed: int | str | None = None, random_inde
             f"{name}(() => {value});",
             f"const {name}{i + 1:02d} = {{ text: {value} }};",
             f"true && {name}({value});",
-            f"{name}({{ lyric: {value}, flags: 1 & 7 }});",
+            f"{name}({value});",
             f"const {name}{i + 1:02d} = () => [{value}];",
             f"{name}(() => {{ return {value}; }});",
-            f"{name}([{value}]).then((line) => line);",
-            f"{name}({value}, {{ flags: 1 << 2 }});",
+            f"{name}(() => [{value}]);",
+            f"{name}([{value}]);",
         )
         # Avoid repeating the same template on adjacent nonempty lines.
         style = rng.choice([n for n in range(len(styles)) if n != previous_style])
@@ -222,7 +222,9 @@ class Timeline:
                     at = end
             else:
                 suffix_count = len(line.text) - spans[-1][1]
-                tail_time = min(.12, max(0, next_start - end))
+                # Give short closing expressions a visible typing rhythm;
+                # keep lyric timing fixed and fit within the available gap.
+                tail_time = min(.32, suffix_count * .045, max(0, next_start - end))
                 at = end + tail_time * (char - spans[-1][1] + 1) / suffix_count
             events.append(at)
         return events

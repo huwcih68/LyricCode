@@ -22,7 +22,7 @@ Thay đổi áp dụng ngay. Bấm **Lưu hiển thị** để ghi vào `[displa
 6. Chuyển qua tab **Trình diễn** để xem thử. Nút Phát/Tạm dừng và thanh thời gian dùng chung; đổi tab sẽ tạm dừng. Kiểu code/tab ngẫu nhiên giữ ổn định trong cùng phiên chỉnh.
 7. Bấm **Lưu JSON & áp dụng** hoặc **Ctrl+Shift+S**. Nếu mở TXT/LRC, thời gian được ghi sang JSON cùng tên, cùng thư mục; TXT/LRC không bị sửa. Nếu mở JSON, cập nhật chính JSON đó. Đồng thời cập nhật `files.lyrics` và `files.music` trong config.toml để lần mở sau dùng đúng file đã lưu.
 
-**Duration** là khoảng thời gian hiện dần một câu **lyric**, từ `at` đến `at + duration`. Khi tự chuyển lời thành code, phần code mở đầu được gõ sớm tối đa 0,18 giây; phần code kết thúc được gõ nhanh trong tối đa 0,12 giây sau lời, tùy khoảng trống trước câu kế tiếp. Các từ lyric dùng làm tên hàm/biến cũng tính vào phần lời; code xen giữa được gõ nhanh. Hai câu nối liền nhau không bị dịch mốc: phần trang trí không có khoảng trống sẽ hoàn tất ngay tại ranh giới. Lời vẫn còn trên màn hình sau duration, theo cơ chế cuộn hiện tại.
+**Duration** là khoảng thời gian hiện dần một câu **lyric**, từ `at` đến `at + duration`. Khi tự chuyển lời thành code, phần code mở đầu được gõ sớm tối đa 0,18 giây; phần code kết thúc được gõ khoảng 45 ms/ký tự, tối đa 0,32 giây sau lời, tùy khoảng trống trước câu kế tiếp. Các từ lyric dùng làm tên hàm/biến cũng tính vào phần lời; code xen giữa được gõ nhanh. Hai câu nối liền nhau không bị dịch mốc: phần trang trí không có khoảng trống sẽ hoàn tất ngay tại ranh giới. Lời vẫn còn trên màn hình sau duration, theo cơ chế cuộn hiện tại.
 
 Lần đầu với TXT dùng `default_line_seconds` và `default_type_seconds`; LRC giữ timestamp, JSON giữ mốc có sẵn. Nếu TXT có JSON cùng tên, cùng nội dung lời, Studio lấy lại timing trong JSON để không bỏ mất chỉnh sửa cũ. Nút **Thời gian mặc định** đặt lại toàn bài theo cấu hình; có xác nhận và hoàn tác. **Ctrl+Z / Ctrl+Y** hoàn tác/làm lại. Khi đóng hoặc import lời khác, phần mềm hỏi lưu nếu có thay đổi chưa lưu. Nếu tắt `auto_code`, duration vẫn dùng để gõ nguyên dòng code do bạn tự viết.
 
@@ -86,7 +86,7 @@ motNgay("thật đẹp");
 const nuCuoi02 = "dưới ánh nắng";
 ```
 
-Có 8 mẫu code gọn trên một dòng: arrow function `=>`, object `{}`, mảng `[]`, callback và chuỗi `.then()`, cùng toán tử `&&`, `&`, `<<` có màu riêng. Mỗi câu lyric chỉ sinh đúng một dòng, không tự chèn xuống dòng. Ví dụ:
+Có 8 mẫu code gọn trên một dòng: lời gọi hàm, arrow function `=>`, object `{}`, mảng `[]`, callback và toán tử `&&` có màu riêng. Các mẫu `flags` và chuỗi `.then()` dài được thay bằng lời gọi hàm/mảng ngắn để đoạn sau lyric vẫn thấy rõ từng nhịp con trỏ. Mỗi câu lyric chỉ sinh đúng một dòng, không tự chèn xuống dòng. Ví dụ:
 
 ```javascript
 motNgay(() => { return "thật đẹp"; });
