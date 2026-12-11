@@ -16,6 +16,8 @@ python -m venv .venv
 
 Sau khi cài xong, những lần sau có thể nhấp đúp `run.bat`.
 
+Khi mở, chương trình tải nền/font/nhạc và vẽ sẵn khung hình đầu khi cửa sổ còn ẩn, rồi mới hiện cửa sổ phóng to. GIF lớn có thể mất vài giây chuẩn bị; đồng hồ lyric và nhạc chỉ bắt đầu sau bước này.
+
 Chưa thêm ảnh hoặc nhạc vẫn chạy được với nền mặc định và lời minh họa.
 
 ## Thay ảnh / GIF / video ở đâu?
@@ -128,6 +130,7 @@ Sửa `[editor]` trong config.toml:
 
 - `font`: đường dẫn `.ttf` có tiếng Việt, hoặc để trống để tìm Cascadia Code / Consolas / font mono hệ thống.
 - `font_size`, `line_spacing`, `indent_spaces`: cỡ chữ, giãn dòng, độ thụt.
+- `vertical_offset`: khối code được căn giữa theo chiều dọc rồi đẩy lên theo tỷ lệ chiều cao cửa sổ; mặc định `0.05` (5%). Đặt `0` để giữa hẳn. Vị trí dựa trên tổng số dòng để chữ không nhảy khi gõ thêm câu; bài dài tự cuộn trong vùng này.
 - `background_dim`: từ 0 đến 1.
 - `background_fit`: `"contain"` (mặc định) hiện trọn nền, giữ tỷ lệ; `"cover"` phủ kín cửa sổ, có thể cắt mép; `"stretch"` kéo giãn kín cửa sổ, có thể méo hình. Áp dụng cho ảnh, GIF và video, tự cập nhật khi đổi kích thước cửa sổ. Nhấn F5 sau khi sửa cấu hình.
 - `active_typing_ms`: khoảng giữ con trỏ sáng sau ký tự cuối, mặc định 420 ms. Biến `is_actively_typing` nằm trong `Editor.draw()` ở main.py.

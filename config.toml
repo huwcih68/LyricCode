@@ -21,6 +21,7 @@ borderless = false    # Khung Windows với nút thu nhỏ, phóng to và đóng
 font = ""              # Có thể điền đường dẫn font .ttf có hỗ trợ tiếng Việt
 font_size = 23
 line_spacing = 1.65
+vertical_offset = 0.05 # Căn giữa khối code rồi đẩy lên 5% chiều cao cửa sổ
 indent_spaces = 4
 background_dim = 0.52   # 0 = sáng nguyên bản, 1 = tối hoàn toàn
 background_fit = "contain" # contain: hiện trọn nền; cover: kín màn hình; stretch: kéo giãn

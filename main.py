@@ -186,10 +186,20 @@ class Editor:
         pg = self.pg
         w, h = screen.get_size()
         index, count, last_tick = self.timeline.state(seconds)
-        top, bottom, gutter = 36, h - 28, 82
+        # Reserve the final block height from the start, so each newly typed
+        # phrase does not move all preceding lines. Long songs scroll within
+        # the same centered viewport, with room for the full final row.
+        margin = 28
+        offset = max(0, min(0.2, float(self.options.get("vertical_offset", 0.05)))) * h
+        glyph_h = self.font.get_height()
+        capacity = max(1, int((h - 2 * margin - 2 * offset - glyph_h) // self.line_h) + 1)
+        block_rows = min(len(self.timeline.lines), capacity)
+        block_h = (block_rows - 1) * self.line_h + glyph_h
+        top = max(margin, round((h - block_h) / 2 - offset))
+        bottom = top + block_h + 4
+        gutter = 82
         right = w - 28
-        visible_rows = max(1, (bottom - top) // self.line_h)
-        target = max(0, index - visible_rows + 3) * self.line_h
+        target = max(0, index - block_rows + 1) * self.line_h
         if dt == 0 or abs(self.scroll - target) > h:
             self.scroll = float(target)
         else:
@@ -285,11 +295,12 @@ def run():
     fullscreen = window.get("fullscreen", False) and not args.screenshot
     size = max(720, int(window.get("width", 1280))), max(480, int(window.get("height", 800)))
     window_flags = pg.NOFRAME if window.get("borderless", False) else pg.RESIZABLE
-    screen = pg.display.set_mode((0, 0) if fullscreen else size, pg.FULLSCREEN if fullscreen else window_flags)
+    # GIF decoding/font/audio loading can take seconds. Keep the native window
+    # hidden until it has a fully painted frame instead of exposing its blank
+    # client area (which Windows may paint white while the main thread loads).
+    startup_flags = (pg.FULLSCREEN if fullscreen else window_flags) | pg.HIDDEN
+    screen = pg.display.set_mode((0, 0) if fullscreen else size, startup_flags)
     pg.display.set_caption(window.get("title", "Lyric Code"))
-    if window.get("maximized", True) and not fullscreen and not args.screenshot and not window.get("borderless", False):
-        from pygame._sdl2 import Window
-        Window.from_display_module().maximize()
     editor = Editor(pg, config, root, timeline)
     background = Background(media_path(root, files.get("background", "")), playback.get("background_speed", playback.get("gif_speed", 1)))
     music = Music(pg, None if args.screenshot else media_path(root, files.get("music", "")), playback.get("music_volume", 0.8))
@@ -300,6 +311,28 @@ def run():
     delay = max(0, playback.get("start_delay", 1.5))
     seconds = -delay
     paused = False
+
+    def paint_startup():
+        nonlocal screen
+        screen = pg.display.get_surface()
+        background.draw(screen, seconds, max(0, min(1, editor.options.get("background_dim", 0.52))),
+                        editor.options.get("background_fit", "contain"))
+        editor.draw(screen, seconds, paused, 0)
+        pg.display.flip()
+
+    paint_startup()
+    if not args.screenshot:
+        native_window = pg.Window.from_display_module()
+        if window.get("maximized", True) and not fullscreen and not window.get("borderless", False):
+            # On Windows maximize() also reveals a hidden SDL window, so do it
+            # only after the first frame is ready. Repaint the resized surface
+            # immediately, before starting the lyric/music clock.
+            native_window.maximize()
+            pg.event.pump()
+            paint_startup()
+        native_window.show()
+        pg.event.pump()
+        paint_startup()
     clock = pg.time.Clock()
     last_time = time.perf_counter()
     running = True
