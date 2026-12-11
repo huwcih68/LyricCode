@@ -61,45 +61,82 @@ class LyricsTests(unittest.TestCase):
         original = 'Nói "xin chào" \\ rồi đi // nhé 😊'
         lines = [Line(i * 3, 2, original) for i in range(50)]
         converted = lyrics_to_code(lines, seed=42)
-        self.assertEqual(len(converted), len(lines))
-        for before, after in zip(lines, converted):
-            self.assertEqual((before.at, before.duration), (after.at, after.duration))
-            strings = [word for word, kind in colored_tokens(after.text) if kind == "string"]
+        self.assertGreater(len(converted), len(lines))
+        for before in lines:
+            rows = [row for row in converted if before.at <= row.at < before.at + before.duration]
+            self.assertEqual(rows[0].at, before.at)
+            self.assertAlmostEqual(rows[-1].at + rows[-1].duration, before.at + before.duration)
+            strings = [word for row in rows for word, kind in colored_tokens(row.text) if kind == "string"]
             self.assertEqual([json.loads(word) for word in strings], [original[len("Nói "):]])
-            self.assertIn("noi", after.text)
-            self.assertTrue(after.text.endswith(";"))
+            self.assertIn("noi", "\n".join(row.text for row in rows))
         self.assertGreater(len({line.text for line in converted}), 5)
 
     def test_identifier_words_are_not_repeated_in_literal(self):
         for seed in range(40):
-            converted = lyrics_to_code([Line(0, 2, "Một ngày thật đẹp")], seed)[0]
-            strings = [json.loads(word) for word, kind in colored_tokens(converted.text) if kind == "string"]
+            converted = lyrics_to_code([Line(0, 2, "Một ngày thật đẹp")], seed)
+            strings = [json.loads(word) for row in converted for word, kind in colored_tokens(row.text) if kind == "string"]
             self.assertEqual(len(strings), 1)
             remainder = strings[0]
             expected = {"ngày thật đẹp": "mot", "thật đẹp": "motNgay", "đẹp": "motNgayThat"}
             self.assertIn(remainder, expected)
-            self.assertTrue(converted.text.startswith((expected[remainder], "const " + expected[remainder])))
+            identifiers = [word for row in converted for word, kind in colored_tokens(row.text)
+                           if kind in ("function", "variable")]
+            self.assertEqual(sum(word == expected[remainder] or
+                                 word == expected[remainder] + "01" for word in identifiers), 1)
 
     def test_short_and_nonword_lyrics_keep_punctuation(self):
         for text in ("Ơi!", "123 hello", "😊", '"Xin chào"', "..."):
             for seed in range(5):
-                result = lyrics_to_code([Line(0, 1, text)], seed)[0]
-                strings = [json.loads(word) for word, kind in colored_tokens(result.text) if kind == "string"]
+                result = lyrics_to_code([Line(0, 1, text)], seed)
+                strings = [json.loads(word) for row in result for word, kind in colored_tokens(row.text) if kind == "string"]
                 self.assertEqual(strings, ["!" if text == "Ơi!" else text])
 
     def test_auto_code_seed_replays_and_does_not_mutate_input(self):
         lines = [Line(0, 1, "Nắng mai"), Line(3, 1, ""), Line(6, 2, "Ngày mới")]
         self.assertEqual(lyrics_to_code(lines, 42), lyrics_to_code(lines, 42))
         self.assertNotEqual(lyrics_to_code(lines, 42), lyrics_to_code(lines, 43))
-        self.assertEqual(lyrics_to_code(lines, 42)[1], lines[1])
+        self.assertIn(lines[1], lyrics_to_code(lines, 42))
         self.assertEqual(lines[0].text, "Nắng mai")
 
     def test_auto_code_works_after_importing_lrc(self):
         lines = self.load("song.lrc", "[00:01.50]Ngày mới\n[00:04.00]Nắng mai")
         converted = lyrics_to_code(lines, 7)
         timeline = Timeline(converted)
-        self.assertEqual(timeline.starts, [1.5, 4])
-        self.assertEqual(timeline.state(6)[:2], (1, len(converted[1].text)))
+        self.assertEqual(timeline.starts[0], 1.5)
+        self.assertIn(4, timeline.starts)
+        self.assertEqual(timeline.state(6)[:2], (len(converted) - 1, len(converted[-1].text)))
+
+    def test_code_blocks_balance_and_indent_for_many_seeds(self):
+        seen_operators = set()
+        for seed in range(50):
+            rows = lyrics_to_code([Line(0, 3, "Một ngày thật đẹp", 1)], seed)
+            stack = []
+            for row in rows:
+                self.assertGreaterEqual(row.indent, 1)
+                self.assertLessEqual(row.indent, 3)
+                for word, kind in colored_tokens(row.text):
+                    if kind == "operator":
+                        seen_operators.add(word)
+                    if kind != "bracket":
+                        continue
+                    if word in "([{":
+                        stack.append(word)
+                    else:
+                        self.assertTrue(stack)
+                        self.assertEqual(stack.pop(), {")": "(", "]": "[", "}": "{"}[word])
+            self.assertFalse(stack)
+            if "{" in rows[0].text:
+                self.assertEqual(rows[0].indent, rows[-1].indent)
+            else:
+                # A chained .then(...) is indented one level below its receiver.
+                self.assertEqual(rows[-1].indent, rows[0].indent + 1)
+        self.assertTrue({"=>", "&&", "&"}.issubset(seen_operators))
+
+    def test_expanded_rows_fit_before_next_phrase(self):
+        rows = lyrics_to_code([Line(1, 10, "Một ngày thật đẹp"), Line(2, 1, "Nắng mai")], 42)
+        before = [row for row in rows if row.at < 2]
+        self.assertAlmostEqual(before[-1].at + before[-1].duration, 2)
+        self.assertEqual(sorted(row.at for row in rows), [row.at for row in rows])
 
 
 if __name__ == "__main__":

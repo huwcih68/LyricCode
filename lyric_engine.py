@@ -69,7 +69,7 @@ def lyrics_to_code(lines: list[Line], seed: int | str | None = None) -> list[Lin
     """Wrap ordinary lyrics in varied display code, once per loaded song.
 
     Lyric words used for identifiers are consumed, not repeated in the string.
-    Keep one output row per input row with the original schedule.
+    Each phrase expands into indented rows within its original time window.
     """
     rng = random.Random(None if seed == "random" else seed)
     previous_style = -1
@@ -96,23 +96,48 @@ def lyrics_to_code(lines: list[Line], seed: int | str | None = None) -> list[Lin
             name = "lyric" + name.capitalize()
         remainder = line.text[consumed:].lstrip() if consumed else line.text
         value = json.dumps(remainder, ensure_ascii=False)
+        # (indent relative to the phrase, text). Blocks always close at the
+        # same level they opened, rather than randomly indenting unrelated rows.
         styles = (
-            f"{name}({value});" if remainder else f"{name}();",
-            f"const {name}{i + 1:02d} = {value};",
-            f"{name}({{ lyric: {value} }});",
-            f"{name}([{value}]);",
-            f"{name}(() => {value});",
+            [(0, f"{name}(() => {{"), (1, f"return {value};"), (0, "});")],
+            [(0, f"const {name}{i + 1:02d} = {{"), (1, "lyric: {"),
+             (2, f"text: {value},"), (2, "repeat: true && !false"), (1, "}"), (0, "};")],
+            [(0, "if (true && !false) {"), (1, f"{name}({value});"), (0, "}")],
+            [(0, f"{name}({{"), (1, f"lyric: {value},"),
+             (1, "onBeat: (beat) => {"), (2, "return beat & 1;"), (1, "}"), (0, "});")],
+            [(0, f"const {name}{i + 1:02d} = () => {{"),
+             (1, f"return [{value}]"), (2, ".filter(Boolean)"), (2, ".join();"), (0, "};")],
+            [(0, f"function {name}() {{"), (1, "if (true && !false) {"),
+             (2, f"return {value};"), (1, "}"), (0, "}")],
+            [(0, f"{name}([{value}])"), (1, ".then((line) => {"),
+             (2, "return { line, done: true };"), (1, "});")],
+            [(0, f"const {name}{i + 1:02d} = {{"),
+             (1, f"text: {value},"), (1, "flags: (1 << 2) & 7"), (0, "};")],
         )
         # Avoid repeating the same template on adjacent nonempty lines.
         style = rng.choice([n for n in range(len(styles)) if n != previous_style])
         previous_style = style
-        result.append(Line(line.at, line.duration, styles[style], rng.choice((0, 0, 1, 1, 2))))
+        rows = styles[style]
+        # Keep every added brace/operator inside this phrase's typing duration;
+        # never shift later lyrics or append structural rows over the next phrase.
+        span = line.duration
+        if i + 1 < len(lines):
+            span = min(span, max(0, lines[i + 1].at - line.at))
+        weights = [max(2, len(text)) for _, text in rows]
+        total = sum(weights)
+        elapsed = 0.0
+        for (indent, text), weight in zip(rows, weights):
+            row_duration = span * weight / total
+            result.append(Line(line.at + elapsed, max(1e-6, row_duration), text, line.indent + indent))
+            elapsed += row_duration
     return result
 
 
 TOKEN = re.compile(
     r'(?P<comment>//.*|\#.*)|(?P<string>"(?:\\.|[^"\\])*"?|\'(?:\\.|[^\'\\])*\'?)'
-    r'|(?P<number>\b\d+(?:\.\d+)?\b)|(?P<identifier>[^\W\d]\w*)|(?P<other>.)', re.UNICODE
+    r'|(?P<number>\b\d+(?:\.\d+)?\b)|(?P<identifier>[^\W\d]\w*)'
+    r'|(?P<operator>=>|->|&&|\|\||===|!==|==|!=|<<|>>|[&|!+*/%=<>?:-])'
+    r'|(?P<bracket>[{}\[\]()])|(?P<other>.)', re.UNICODE
 )
 KEYWORDS = {"const", "let", "var", "function", "return", "if", "else", "for", "while", "new", "async", "await", "class", "import", "from", "export", "def"}
 LITERALS = {"true", "false", "null", "undefined", "None", "True", "False"}

@@ -13,7 +13,7 @@ title = "Lyric Code"
 width = 1280
 height = 800
 fps = 60
-fullscreen = false
+fullscreen = true     # Tự mở toàn màn hình; F11 để về cửa sổ thường
 borderless = false    # Khung Windows với nút thu nhỏ, phóng to và đóng
 
 [editor]

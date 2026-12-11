@@ -17,6 +17,7 @@ COLORS = {
     "comment": "#86a778", "string": "#e9bb96", "number": "#b5cea8",
     "keyword": "#c792ea", "literal": "#75baff", "function": "#82d9ef",
     "variable": "#e69aa5", "other": "#d4d9e3",
+    "operator": "#89ddff", "bracket": "#e8cc80",
 }
 
 
@@ -271,10 +272,10 @@ def run():
     timeline = Timeline(lines)
     pg.display.init()
     pg.font.init()
-    fullscreen = window.get("fullscreen", False) and not args.screenshot
+    fullscreen = window.get("fullscreen", True) and not args.screenshot
     size = max(720, int(window.get("width", 1280))), max(480, int(window.get("height", 800)))
     window_flags = pg.NOFRAME if window.get("borderless", False) else pg.RESIZABLE
-    screen = pg.display.set_mode(size, pg.FULLSCREEN if fullscreen else window_flags)
+    screen = pg.display.set_mode((0, 0) if fullscreen else size, pg.FULLSCREEN if fullscreen else window_flags)
     pg.display.set_caption(window.get("title", "Lyric Code"))
     editor = Editor(pg, config, root, timeline)
     background = Background(media_path(root, files.get("background", "")), playback.get("background_speed", playback.get("gif_speed", 1)))
