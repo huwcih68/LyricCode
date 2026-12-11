@@ -61,7 +61,7 @@ class LyricsTests(unittest.TestCase):
         original = 'Nói "xin chào" \\ rồi đi // nhé 😊'
         lines = [Line(i * 3, 2, original) for i in range(50)]
         converted = lyrics_to_code(lines, seed=42)
-        self.assertGreater(len(converted), len(lines))
+        self.assertEqual(len(converted), len(lines))
         for before in lines:
             rows = [row for row in converted if before.at <= row.at < before.at + before.duration]
             self.assertEqual(rows[0].at, before.at)
@@ -106,14 +106,16 @@ class LyricsTests(unittest.TestCase):
         self.assertIn(4, timeline.starts)
         self.assertEqual(timeline.state(6)[:2], (len(converted) - 1, len(converted[-1].text)))
 
-    def test_code_blocks_balance_and_indent_for_many_seeds(self):
+    def test_single_line_code_balances_brackets_and_keeps_indent(self):
         seen_operators = set()
         for seed in range(50):
             rows = lyrics_to_code([Line(0, 3, "Một ngày thật đẹp", 1)], seed)
+            self.assertEqual(len(rows), 1)
+            self.assertNotIn("\n", rows[0].text)
+            self.assertNotIn("\r", rows[0].text)
             stack = []
             for row in rows:
-                self.assertGreaterEqual(row.indent, 1)
-                self.assertLessEqual(row.indent, 3)
+                self.assertEqual(row.indent, 1)
                 for word, kind in colored_tokens(row.text):
                     if kind == "operator":
                         seen_operators.add(word)
@@ -125,18 +127,15 @@ class LyricsTests(unittest.TestCase):
                         self.assertTrue(stack)
                         self.assertEqual(stack.pop(), {")": "(", "]": "[", "}": "{"}[word])
             self.assertFalse(stack)
-            if "{" in rows[0].text:
-                self.assertEqual(rows[0].indent, rows[-1].indent)
-            else:
-                # A chained .then(...) is indented one level below its receiver.
-                self.assertEqual(rows[-1].indent, rows[0].indent + 1)
         self.assertTrue({"=>", "&&", "&"}.issubset(seen_operators))
 
-    def test_expanded_rows_fit_before_next_phrase(self):
-        rows = lyrics_to_code([Line(1, 10, "Một ngày thật đẹp"), Line(2, 1, "Nắng mai")], 42)
-        before = [row for row in rows if row.at < 2]
-        self.assertAlmostEqual(before[-1].at + before[-1].duration, 2)
-        self.assertEqual(sorted(row.at for row in rows), [row.at for row in rows])
+    def test_single_row_schedule_preserved_even_when_phrases_overlap(self):
+        lines = [Line(1, 10, "Một ngày thật đẹp"), Line(2, 1, "Nắng mai")]
+        rows = lyrics_to_code(lines, 42)
+        self.assertEqual([(row.at, row.duration) for row in rows],
+                         [(line.at, line.duration) for line in lines])
+        timeline = Timeline(rows)
+        self.assertAlmostEqual(timeline.events[0][-1], 2)
 
 
 if __name__ == "__main__":

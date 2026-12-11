@@ -69,7 +69,7 @@ def lyrics_to_code(lines: list[Line], seed: int | str | None = None) -> list[Lin
     """Wrap ordinary lyrics in varied display code, once per loaded song.
 
     Lyric words used for identifiers are consumed, not repeated in the string.
-    Each phrase expands into indented rows within its original time window.
+    Keep exactly one code row per phrase with its original schedule and indent.
     """
     rng = random.Random(None if seed == "random" else seed)
     previous_style = -1
@@ -96,40 +96,21 @@ def lyrics_to_code(lines: list[Line], seed: int | str | None = None) -> list[Lin
             name = "lyric" + name.capitalize()
         remainder = line.text[consumed:].lstrip() if consumed else line.text
         value = json.dumps(remainder, ensure_ascii=False)
-        # (indent relative to the phrase, text). Blocks always close at the
-        # same level they opened, rather than randomly indenting unrelated rows.
+        # Compact expressions keep the visual rhythm at one row per lyric.
         styles = (
-            [(0, f"{name}(() => {{"), (1, f"return {value};"), (0, "});")],
-            [(0, f"const {name}{i + 1:02d} = {{"), (1, "lyric: {"),
-             (2, f"text: {value},"), (2, "repeat: true && !false"), (1, "}"), (0, "};")],
-            [(0, "if (true && !false) {"), (1, f"{name}({value});"), (0, "}")],
-            [(0, f"{name}({{"), (1, f"lyric: {value},"),
-             (1, "onBeat: (beat) => {"), (2, "return beat & 1;"), (1, "}"), (0, "});")],
-            [(0, f"const {name}{i + 1:02d} = () => {{"),
-             (1, f"return [{value}]"), (2, ".filter(Boolean)"), (2, ".join();"), (0, "};")],
-            [(0, f"function {name}() {{"), (1, "if (true && !false) {"),
-             (2, f"return {value};"), (1, "}"), (0, "}")],
-            [(0, f"{name}([{value}])"), (1, ".then((line) => {"),
-             (2, "return { line, done: true };"), (1, "});")],
-            [(0, f"const {name}{i + 1:02d} = {{"),
-             (1, f"text: {value},"), (1, "flags: (1 << 2) & 7"), (0, "};")],
+            f"{name}(() => {value});",
+            f"const {name}{i + 1:02d} = {{ text: {value} }};",
+            f"true && {name}({value});",
+            f"{name}({{ lyric: {value}, flags: 1 & 7 }});",
+            f"const {name}{i + 1:02d} = () => [{value}];",
+            f"{name}(() => {{ return {value}; }});",
+            f"{name}([{value}]).then((line) => line);",
+            f"{name}({value}, {{ flags: 1 << 2 }});",
         )
         # Avoid repeating the same template on adjacent nonempty lines.
         style = rng.choice([n for n in range(len(styles)) if n != previous_style])
         previous_style = style
-        rows = styles[style]
-        # Keep every added brace/operator inside this phrase's typing duration;
-        # never shift later lyrics or append structural rows over the next phrase.
-        span = line.duration
-        if i + 1 < len(lines):
-            span = min(span, max(0, lines[i + 1].at - line.at))
-        weights = [max(2, len(text)) for _, text in rows]
-        total = sum(weights)
-        elapsed = 0.0
-        for (indent, text), weight in zip(rows, weights):
-            row_duration = span * weight / total
-            result.append(Line(line.at + elapsed, max(1e-6, row_duration), text, line.indent + indent))
-            elapsed += row_duration
+        result.append(Line(line.at, line.duration, styles[style], line.indent))
     return result
 
 

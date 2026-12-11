@@ -60,15 +60,13 @@ motNgay("thật đẹp");
 const nuCuoi02 = "dưới ánh nắng";
 ```
 
-Có 8 mẫu code nhiều dòng: hàm, arrow function `=>`, object, mảng, `if`, callback và chuỗi `.then()`. Các khối `{}` tự thụt và lùi dòng theo cấu trúc, tối đa hai cấp bên trong mỗi câu; có toán tử `&&`, `!`, `&`, `<<` và màu riêng cho toán tử/dấu ngoặc. Ví dụ:
+Có 8 mẫu code gọn trên một dòng: arrow function `=>`, object `{}`, mảng `[]`, callback và chuỗi `.then()`, cùng toán tử `&&`, `&`, `<<` có màu riêng. Mỗi câu lyric chỉ sinh đúng một dòng, không tự chèn xuống dòng. Ví dụ:
 
 ```javascript
-motNgay(() => {
-    return "thật đẹp";
-});
+motNgay(() => { return "thật đẹp"; });
 ```
 
-Tên hàm/biến lấy từ lời. Các từ đã dùng trong tên không được in lặp lại trong chuỗi; tên chuyển sang camelCase không dấu, phần lời còn lại giữ dấu và dấu câu. Nếu câu bắt đầu bằng số/ký hiệu thì dùng tên dự phòng `lyric` và giữ nguyên câu trong chuỗi. Mỗi câu tự chia thành nhiều dòng code trong đúng thời lượng `duration` của câu đó; timestamp câu tiếp theo không thay đổi. Các câu quá sát nhau sẽ gõ nhanh hơn để kịp hoàn tất cả khối. File nguồn không bị sửa. Chế độ này tạo code trang trí bằng mẫu, không dùng AI phân tích ý nghĩa.
+Tên hàm/biến lấy từ lời. Các từ đã dùng trong tên không được in lặp lại trong chuỗi; tên chuyển sang camelCase không dấu, phần lời còn lại giữ dấu và dấu câu. Nếu câu bắt đầu bằng số/ký hiệu thì dùng tên dự phòng `lyric` và giữ nguyên câu trong chuỗi. Giữ nguyên `at`, `duration` và mức thụt dòng của từng câu. Các câu quá sát nhau sẽ gõ nhanh hơn để kịp câu tiếp theo. File nguồn không bị sửa. Chế độ này tạo code trang trí bằng mẫu, không dùng AI phân tích ý nghĩa.
 
 Trong config.toml:
 
