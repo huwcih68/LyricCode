@@ -1,6 +1,6 @@
 # Đường dẫn tương đối tính từ thư mục chứa file config.toml này.
 [files]
-background = "assets/f6f54a5e83caddafaae56b69cd05e72d-upscaled.jpg" # Ảnh, GIF hoặc video: "assets/background.mp4"
+background = "assets/tumblr_njjb6qCUq71sujz4so1_500-4x.gif" # Ảnh, GIF hoặc video: "assets/background.mp4"
 lyrics = "assets/lyrics.txt"        # Nhập lời bình thường, mỗi dòng một câu
 music = ""                          # Ví dụ: "assets/song.mp3"; để trống nếu chưa có
 
@@ -23,6 +23,7 @@ font_size = 23
 line_spacing = 1.65
 indent_spaces = 4
 background_dim = 0.52   # 0 = sáng nguyên bản, 1 = tối hoàn toàn
+background_fit = "contain" # contain: hiện trọn nền; cover: kín màn hình; stretch: kéo giãn
 cursor_blink_ms = 530
 active_typing_ms = 420  # Con trỏ luôn hiện trong lúc đang gõ
 autocomplete = false  # Chỉ code và nền; true để bật lại hộp gợi ý khi gõ

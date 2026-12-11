@@ -55,21 +55,31 @@ class Background:
                 self.duration += max(20, int(source.info.get("duration", 100) or 100)) / 1000
                 self.ends.append(self.duration)
 
-    def draw(self, screen, seconds, dim):
+    def draw(self, screen, seconds, dim, fit="contain"):
         import bisect
         import pygame as pg
         w, h = screen.get_size()
+        if fit not in ("contain", "cover", "stretch"):
+            raise ValueError("background_fit phải là contain, cover hoặc stretch.")
         if self.frames or self.video:
             if self.video:
                 index, frame = self.video.frame_at(max(0, seconds) * self.speed)
             else:
                 index = min(len(self.frames) - 1, bisect.bisect_right(self.ends, max(0, seconds) * self.speed % self.duration))
                 frame = self.frames[index]
-            key = index, w, h, dim
+            key = index, w, h, dim, fit
             if not self.cache or self.cache[0] != key:
-                scale = max(w / frame.get_width(), h / frame.get_height())
-                bg = pg.transform.smoothscale(frame, (math.ceil(frame.get_width() * scale), math.ceil(frame.get_height() * scale)))
+                if fit == "stretch":
+                    target_size = (w, h)
+                else:
+                    ratios = w / frame.get_width(), h / frame.get_height()
+                    scale = min(ratios) if fit == "contain" else max(ratios)
+                    rounding = math.floor if fit == "contain" else math.ceil
+                    target_size = (max(1, rounding(frame.get_width() * scale)),
+                                   max(1, rounding(frame.get_height() * scale)))
+                bg = pg.transform.smoothscale(frame, target_size)
                 canvas = pg.Surface((w, h))
+                canvas.fill((8, 12, 22))
                 canvas.blit(bg, ((w - bg.get_width()) // 2, (h - bg.get_height()) // 2))
                 shade = pg.Surface((w, h), pg.SRCALPHA)
                 shade.fill((8, 12, 22, int(255 * dim)))
@@ -333,7 +343,8 @@ def run():
         if args.screenshot:
             seconds = args.at
         music.sync(seconds, paused, seek)
-        background.draw(screen, seconds, max(0, min(1, editor.options.get("background_dim", 0.52))))
+        background.draw(screen, seconds, max(0, min(1, editor.options.get("background_dim", 0.52))),
+                        editor.options.get("background_fit", "contain"))
         editor.draw(screen, seconds, paused, 0 if args.screenshot else dt)
         if music.error and music.error != last_music_error:
             print(music.error, file=sys.stderr)

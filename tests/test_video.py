@@ -69,6 +69,42 @@ class VideoTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Background(invalid, 1)
 
+    def test_video_fit_modes_and_resize(self):
+        bg = Background(self.path, 1)
+        try:
+            square = pg.Surface((320, 320))
+            bg.draw(square, 0.2, 0, "contain")
+            self.assertEqual(square.get_at((160, 0))[:3], (8, 12, 22))
+            self.assertGreater(square.get_at((160, 40))[0], 240)
+            self.assertGreater(square.get_at((160, 279))[0], 240)
+            self.assertEqual(square.get_at((160, 319))[:3], (8, 12, 22))
+            for mode in ("cover", "stretch"):
+                bg.draw(square, 0.2, 0, mode)
+                self.assertGreater(square.get_at((160, 0))[0], 240)
+                self.assertGreater(square.get_at((160, 319))[0], 240)
+            wide = pg.Surface((640, 240))
+            bg.draw(wide, 0.2, 0, "contain")
+            self.assertEqual(wide.get_at((0, 120))[:3], (8, 12, 22))
+            self.assertGreater(wide.get_at((320, 120))[0], 240)
+        finally:
+            bg.close()
+
+    def test_image_and_gif_fit_keep_both_edges(self):
+        from PIL import Image
+        for extension in ("png", "gif"):
+            path = Path(self.temp.name) / f"edges.{extension}"
+            image = Image.new("RGB", (100, 50), "white")
+            image.paste("red", (0, 0, 25, 50))
+            image.paste("blue", (75, 0, 100, 50))
+            image.save(path)
+            bg = Background(path, 1)
+            square = pg.Surface((200, 200))
+            bg.draw(square, 0, 0, "contain")
+            self.assertEqual(square.get_at((0, 100))[:3], (255, 0, 0))
+            self.assertEqual(square.get_at((199, 100))[:3], (0, 0, 255))
+            self.assertEqual(square.get_at((100, 0))[:3], (8, 12, 22))
+            bg.close()
+
 
 if __name__ == "__main__":
     unittest.main()

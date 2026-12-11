@@ -30,7 +30,7 @@ lyrics = "assets/lyrics.txt"
 music = "assets/song.mp3"
 ```
 
-Để `music = ""` nếu chưa có nhạc. Ảnh hỗ trợ PNG, JPG, GIF, WebP mà Pillow đọc được. GIF chạy lặp, tạm dừng cùng lời. Nền được phóng vừa kín cửa sổ và có thể cắt bớt mép; `background_dim` điều chỉnh độ tối. Dùng GIF vừa phải để tải nhanh; chương trình giảm độ phân giải GIF dài để giới hạn bộ nhớ các khung hình giải mã.
+Để `music = ""` nếu chưa có nhạc. Ảnh hỗ trợ PNG, JPG, GIF, WebP mà Pillow đọc được. GIF chạy lặp, tạm dừng cùng lời. Mặc định nền được fit trọn trong cửa sổ, giữ tỷ lệ và căn giữa, thêm viền tối khi khác tỷ lệ; `background_dim` điều chỉnh độ tối. Dùng GIF vừa phải để tải nhanh; chương trình giảm độ phân giải GIF dài để giới hạn bộ nhớ các khung hình giải mã.
 
 Để dùng video, chép file vào `assets` rồi đổi **cùng dòng background**:
 
@@ -129,6 +129,7 @@ Sửa `[editor]` trong config.toml:
 - `font`: đường dẫn `.ttf` có tiếng Việt, hoặc để trống để tìm Cascadia Code / Consolas / font mono hệ thống.
 - `font_size`, `line_spacing`, `indent_spaces`: cỡ chữ, giãn dòng, độ thụt.
 - `background_dim`: từ 0 đến 1.
+- `background_fit`: `"contain"` (mặc định) hiện trọn nền, giữ tỷ lệ; `"cover"` phủ kín cửa sổ, có thể cắt mép; `"stretch"` kéo giãn kín cửa sổ, có thể méo hình. Áp dụng cho ảnh, GIF và video, tự cập nhật khi đổi kích thước cửa sổ. Nhấn F5 sau khi sửa cấu hình.
 - `active_typing_ms`: khoảng giữ con trỏ sáng sau ký tự cuối, mặc định 420 ms. Biến `is_actively_typing` nằm trong `Editor.draw()` ở main.py.
 - `cursor_blink_ms`: chu kỳ một pha sáng/tắt khi nghỉ.
 - `autocomplete`, `autocomplete_hold_ms`: bật gợi ý, thời gian giữ hộp sau khi hoàn tất từ.
