@@ -1,0 +1,36 @@
+# Đường dẫn tương đối tính từ thư mục chứa file config.toml này.
+[files]
+background = "assets/video.mp4" # Ảnh, GIF hoặc video: "assets/background.mp4"
+lyrics = "assets/lyrics.txt"        # Nhập lời bình thường, mỗi dòng một câu
+music = ""                          # Ví dụ: "assets/song.mp3"; để trống nếu chưa có
+
+[auto_code]
+enabled = true        # Tự biến lời bình thường thành code; false nếu đã tự viết code
+seed = "random"       # Mỗi lần mở / F5 một kiểu; đổi thành số (ví dụ 42) để cố định
+
+[window]
+title = "Lyric Code"
+width = 1280
+height = 800
+fps = 60
+fullscreen = false
+
+[editor]
+tab_name = "our_story.js"
+font = ""              # Có thể điền đường dẫn font .ttf có hỗ trợ tiếng Việt
+font_size = 23
+line_spacing = 1.65
+indent_spaces = 4
+background_dim = 0.52   # 0 = sáng nguyên bản, 1 = tối hoàn toàn
+cursor_blink_ms = 530
+active_typing_ms = 420  # Con trỏ luôn hiện trong lúc đang gõ
+autocomplete = true
+autocomplete_hold_ms = 210
+show_minimap = true
+
+[playback]
+start_delay = 1.5       # Chờ trước khi bắt đầu cả lời và nhạc
+default_line_seconds = 3.0 # Khoảng cách giữa các dòng khi dùng .txt
+default_type_seconds = 1.8
+music_volume = 0.8
+background_speed = 1.0 # Tốc độ GIF/video; 1 = bình thường, 0.5 = chậm, 2 = nhanh

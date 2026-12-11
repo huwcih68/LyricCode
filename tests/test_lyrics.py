@@ -1,0 +1,88 @@
+import tempfile
+import json
+import unittest
+from pathlib import Path
+
+from lyric_engine import Line, Timeline, colored_tokens, load_lyrics, lyrics_to_code
+
+
+class LyricsTests(unittest.TestCase):
+    def load(self, name, content):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / name
+            path.write_text(content, encoding="utf-8-sig")
+            return load_lyrics(path)
+
+    def test_json_retains_vietnamese_and_indent(self):
+        rows = self.load("song.json", '[{"at":2,"duration":1,"indent":2,"text":"nụ cười"}]')
+        self.assertEqual(rows, [Line(2, 1, "nụ cười", 2)])
+
+    def test_lrc_multiple_timestamps_offset_and_metadata(self):
+        rows = self.load("song.lrc", "[ti:Title]\n[offset:-500]\n[00:01.00][00:04.00]Nắng mai\n")
+        self.assertEqual([x.at for x in rows], [0.5, 3.5])
+        self.assertEqual([x.text for x in rows], ["Nắng mai", "Nắng mai"])
+
+    def test_txt_preserves_indentation_and_empty_lines(self):
+        rows = self.load("song.txt", "hello\n\n\t    world")
+        self.assertEqual([x.at for x in rows], [0, 3, 6])
+        self.assertEqual(rows[2].indent, 2)
+
+    def test_timeline_fits_lines_before_next_and_supports_seeking(self):
+        timeline = Timeline([Line(1, 9, "hello"), Line(3, 1, "world")])
+        self.assertEqual(timeline.state(0)[:2], (-1, 0))
+        self.assertEqual(timeline.state(2.999)[0], 0)
+        self.assertAlmostEqual(timeline.events[0][-1], 3)
+        self.assertEqual(timeline.state(4)[:2], (1, 5))
+        self.assertLess(timeline.state(1.5)[1], 5)
+        self.assertEqual(timeline.state(4)[:2], (1, 5))
+
+    def test_no_completion_inside_strings_or_comments(self):
+        text = 'heart.remember("remember"); // remember'
+        timeline = Timeline([Line(0, 2, text)])
+        self.assertEqual(timeline.completion(0, 9)[0], "rem")
+        self.assertIsNone(timeline.completion(0, 18))
+        self.assertIsNone(timeline.completion(0, len(text) - 2))
+
+    def test_lexer_preserves_text_and_strings_with_comment_markers(self):
+        text = 'const link = "https://example.test/ấm"; // ghi nhớ'
+        tokens = colored_tokens(text)
+        self.assertEqual("".join(word for word, _ in tokens), text)
+        self.assertIn(('"https://example.test/ấm"', "string"), tokens)
+        self.assertEqual(tokens[-1][1], "comment")
+
+    def test_rejects_invalid_schedule_and_multiline_entries(self):
+        for content in ('[]', '[{"text":"x","duration":0}]',
+                        '[{"text":"x","at":-1}]', '[{"text":"x","at":NaN}]',
+                        '[{"text":"a\\nb"}]'):
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                self.load("song.json", content)
+
+    def test_auto_code_preserves_schedule_and_escapes_exact_lyrics(self):
+        original = 'Nói "xin chào" \\ rồi đi // nhé 😊'
+        lines = [Line(i * 3, 2, original) for i in range(50)]
+        converted = lyrics_to_code(lines, seed=42)
+        self.assertEqual(len(converted), len(lines))
+        for before, after in zip(lines, converted):
+            self.assertEqual((before.at, before.duration), (after.at, after.duration))
+            strings = [word for word, kind in colored_tokens(after.text) if kind == "string"]
+            self.assertEqual([json.loads(word) for word in strings], [original])
+            self.assertTrue(after.text.endswith(";"))
+        self.assertGreater(len({line.text for line in converted}), 5)
+
+    def test_auto_code_seed_replays_and_does_not_mutate_input(self):
+        lines = [Line(0, 1, "Nắng mai"), Line(3, 1, ""), Line(6, 2, "Ngày mới")]
+        self.assertEqual(lyrics_to_code(lines, 42), lyrics_to_code(lines, 42))
+        self.assertNotEqual(lyrics_to_code(lines, 42), lyrics_to_code(lines, 43))
+        self.assertEqual(lyrics_to_code(lines, 42)[1], lines[1])
+        self.assertEqual(lines[0].text, "Nắng mai")
+
+    def test_auto_code_works_after_importing_lrc(self):
+        lines = self.load("song.lrc", "[00:01.50]Ngày mới\n[00:04.00]Nắng mai")
+        converted = lyrics_to_code(lines, 7)
+        timeline = Timeline(converted)
+        self.assertEqual(timeline.starts, [1.5, 4])
+        self.assertEqual(timeline.state(6)[:2], (1, len(converted[1].text)))
+
+
+if __name__ == "__main__":
+    unittest.main()

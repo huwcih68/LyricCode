@@ -1,0 +1,13 @@
+[
+  {"at": 0.0, "duration": 1.4, "text": "// Một câu chuyện viết bằng những dòng code"},
+  {"at": 2.0, "duration": 1.6, "text": "function ourStory() {"},
+  {"at": 4.2, "duration": 1.8, "indent": 1, "text": "const today = \"một ngày thật đẹp\";"},
+  {"at": 6.8, "duration": 2.0, "indent": 1, "text": "heart.remember(\"nụ cười dưới ánh nắng\");"},
+  {"at": 9.5, "duration": 1.8, "indent": 2, "text": ".then(() => stay(\"thêm một chút\"));"},
+  {"at": 12.0, "duration": 1.8, "indent": 1, "text": "if (you.areHere === true) {"},
+  {"at": 14.6, "duration": 2.1, "indent": 2, "text": "world.setColor(\"ấm áp\");"},
+  {"at": 17.3, "duration": 1.7, "indent": 2, "text": "return us.together(\"ngày mai\");"},
+  {"at": 19.8, "duration": 0.3, "indent": 1, "text": "}"},
+  {"at": 20.8, "duration": 0.3, "text": "}"},
+  {"at": 22.0, "duration": 1.4, "text": "ourStory();"}
+]
