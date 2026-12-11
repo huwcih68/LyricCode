@@ -18,6 +18,13 @@ class Line:
     indent: int = 0
 
 
+@dataclass(frozen=True)
+class CodeLine(Line):
+    # Character ranges carrying the lyric, including words used as identifiers.
+    # This metadata exists only in the rendered timeline, never in saved JSON.
+    lyric_spans: tuple[tuple[int, int], ...] = ()
+
+
 def load_lyrics(path: Path, interval: float = 3, duration: float = 1.8) -> list[Line]:
     if interval <= 0 or duration <= 0:
         raise ValueError("Khoảng cách dòng và thời gian gõ phải lớn hơn 0.")
@@ -118,7 +125,16 @@ def lyrics_to_code(lines: list[Line], seed: int | str | None = None, random_inde
             # Compute once on load, so pause/restart/seek never reshuffle rows.
             indent_level = indent_rng.choice([level for level in range(3)
                                              if abs(level - indent_level) == 1])
-        result.append(Line(line.at, line.duration, styles[style], min(32, line.indent + indent_level)))
+        text = styles[style]
+        name_start = text.index(name)
+        value_start = text.index(value) + 1
+        spans = []
+        if consumed:
+            spans.append((name_start, name_start + len(name)))
+        if remainder:
+            spans.append((value_start, value_start + len(value) - 2))
+        result.append(CodeLine(line.at, line.duration, text,
+                               min(32, line.indent + indent_level), tuple(spans)))
     return result
 
 
@@ -155,9 +171,20 @@ def colored_tokens(text: str) -> list[tuple[str, str]]:
 class Timeline:
     def __init__(self, lines: list[Line]):
         self.lines = lines
-        self.starts = [x.at for x in lines]
+        # Decorative prefixes get a short lead-in, using only the available gap.
+        # Back-to-back phrases keep their lyric windows exactly where they are.
+        self.starts = []
+        for i, line in enumerate(lines):
+            start = line.at
+            if isinstance(line, CodeLine) and line.lyric_spans:
+                previous_end = min(lines[i - 1].at + lines[i - 1].duration, line.at) if i else float("-inf")
+                start = max(previous_end, line.at - .18)
+            self.starts.append(start)
         self.events: list[list[float]] = []
         for i, line in enumerate(lines):
+            if isinstance(line, CodeLine) and line.lyric_spans:
+                self.events.append(self.lyric_events(i, line))
+                continue
             # Fit before the next line; punctuation adds small human-like pauses.
             span = line.duration
             if i + 1 < len(lines):
@@ -172,6 +199,33 @@ class Timeline:
                 events.append(line.at + span * elapsed / total)
             self.events.append(events)
         self.end = max((e[-1] if e else x.at) for e, x in zip(self.events, lines))
+
+    def lyric_events(self, index, line):
+        spans = line.lyric_spans
+        next_start = self.starts[index + 1] if index + 1 < len(self.lines) else float("inf")
+        end = min(line.at + line.duration, next_start)
+        duration = max(0, end - line.at)
+        lyric_count = sum(stop - start for start, stop in spans)
+        middle_count = spans[-1][1] - spans[0][0] - lyric_count
+        middle_time = min(.12, duration * .12) if middle_count else 0
+        lyric_time = max(0, duration - middle_time)
+        events = []
+        elapsed = line.at
+        for char in range(len(line.text)):
+            if char < spans[0][0]:
+                at = self.starts[index] + (line.at - self.starts[index]) * (char + 1) / spans[0][0]
+            elif char < spans[-1][1]:
+                is_lyric = any(start <= char < stop for start, stop in spans)
+                elapsed += lyric_time / lyric_count if is_lyric else middle_time / middle_count
+                at = min(end, elapsed)
+                if char == spans[-1][1] - 1:
+                    at = end
+            else:
+                suffix_count = len(line.text) - spans[-1][1]
+                tail_time = min(.12, max(0, next_start - end))
+                at = end + tail_time * (char - spans[-1][1] + 1) / suffix_count
+            events.append(at)
+        return events
 
     def state(self, seconds: float) -> tuple[int, int, float]:
         index = bisect.bisect_right(self.starts, seconds) - 1

@@ -11,6 +11,7 @@ import tomllib
 
 from lyric_engine import Timeline, colored_tokens, load_lyrics, lyrics_to_code
 from video_background import VIDEO_EXTENSIONS, VideoFrames
+from display_settings import render_frame
 
 BASE = Path(__file__).resolve().parent
 COLORS = {
@@ -183,9 +184,22 @@ class Editor:
                 break
 
     def draw(self, screen, seconds, paused, dt):
+        settings = self.cfg.get("display", {})
+        x, y = settings.get("code_x", 0), settings.get("code_y", 0)
+        sx, sy = settings.get("code_scale_x", 1), settings.get("code_scale_y", 1)
+        if (x, y, sx, sy) == (0, 0, 1, 1):
+            return self.draw_code(screen, seconds, paused, dt)
         pg = self.pg
         w, h = screen.get_size()
-        index, count, last_tick = self.timeline.state(seconds)
+        if not hasattr(self, "code_layer") or self.code_layer.get_size() != (w, h):
+            self.code_layer = pg.Surface((w, h), pg.SRCALPHA)
+        self.code_layer.fill((0, 0, 0, 0))
+        self.draw_code(self.code_layer, seconds, paused, dt)
+        scaled = pg.transform.smoothscale(self.code_layer,
+                    (max(1, round(w * sx)), max(1, round(h * sy))))
+        screen.blit(scaled, (round(w * x), round(h * y)))
+
+    def code_layout(self, w, h):
         # Reserve the final block height from the start, so each newly typed
         # phrase does not move all preceding lines. Long songs scroll within
         # the same centered viewport, with room for the full final row.
@@ -199,6 +213,20 @@ class Editor:
         bottom = top + block_h + 4
         gutter = 82
         right = w - 28
+        return top, bottom, block_rows, gutter, right
+
+    def code_bounds(self, w, h):
+        top, bottom, rows, gutter, right = self.code_layout(w, h)
+        indent_size = max(1, int(self.options.get("indent_spaces", 4)))
+        width = max((self.font.size(line.text)[0] + line.indent * indent_size * self.space
+                     for line in self.timeline.lines), default=120)
+        return self.pg.Rect(28, top - 4, max(140, min(w - 56, gutter - 28 + width + 12)), bottom - top + 4)
+
+    def draw_code(self, screen, seconds, paused, dt):
+        pg = self.pg
+        w, h = screen.get_size()
+        index, count, last_tick = self.timeline.state(seconds)
+        top, bottom, block_rows, gutter, right = self.code_layout(w, h)
         target = max(0, index - block_rows + 1) * self.line_h
         if dt == 0 or abs(self.scroll - target) > h:
             self.scroll = float(target)
@@ -320,9 +348,7 @@ def run():
     def paint_startup():
         nonlocal screen
         screen = pg.display.get_surface()
-        background.draw(screen, seconds, max(0, min(1, editor.options.get("background_dim", 0.52))),
-                        editor.options.get("background_fit", "contain"))
-        editor.draw(screen, seconds, paused, 0)
+        render_frame(screen, editor, background, seconds, paused, 0)
         pg.display.flip()
 
     paint_startup()
@@ -381,9 +407,7 @@ def run():
         if args.screenshot:
             seconds = args.at
         music.sync(seconds, paused, seek)
-        background.draw(screen, seconds, max(0, min(1, editor.options.get("background_dim", 0.52))),
-                        editor.options.get("background_fit", "contain"))
-        editor.draw(screen, seconds, paused, 0 if args.screenshot else dt)
+        render_frame(screen, editor, background, seconds, paused, 0 if args.screenshot else dt)
         if music.error and music.error != last_music_error:
             print(music.error, file=sys.stderr)
         last_music_error = music.error

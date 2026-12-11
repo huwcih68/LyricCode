@@ -1,4 +1,4 @@
-"""Two-tab desktop studio for previewing code and editing lyric timing."""
+"""Presentation window with timing and display settings available by shortcut."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -14,12 +14,13 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QTabWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFileDialog, QTableWidget, QTableWidgetItem,
     QDoubleSpinBox, QCheckBox, QSlider, QScrollArea, QSplitter, QMessageBox,
-    QHeaderView, QAbstractItemView,
+    QHeaderView, QAbstractItemView, QComboBox, QFormLayout,
 )
 
 from lyric_engine import Timeline, lyrics_to_code
 from timing_project import TimingProject, update_file_config
 from audio_waveform import WaveformJob
+from display_settings import DEFAULTS, stage_rect, render_frame, save_display_config
 
 
 STYLE = """
@@ -64,9 +65,12 @@ class ResourceJob(QRunnable):
 
 
 class Preview(QWidget):
-    def __init__(self, owner):
+    def __init__(self, owner, editable=False):
         super().__init__()
         self.owner = owner
+        self.editable = editable
+        self.drag = None
+        self.setMouseTracking(editable)
         self.editor = self.background = self.surface = None
         self.setMinimumSize(480, 270)
         self.setAutoFillBackground(False)
@@ -83,18 +87,112 @@ class Preview(QWidget):
             size = max(1, self.width()), max(1, self.height())
             if self.surface is None or self.surface.get_size() != size:
                 self.surface = pg.Surface(size)
-            opts = self.editor.options
-            self.background.draw(self.surface, self.owner.seconds,
-                                 max(0, min(1, opts.get("background_dim", .52))),
-                                 opts.get("background_fit", "contain"))
-            self.editor.draw(self.surface, self.owner.seconds, not self.owner.playing, .016)
+            render_frame(self.surface, self.editor, self.background, self.owner.seconds,
+                         not self.owner.playing, .016)
             data = pg.image.tobytes(self.surface, "RGB")
             frame = QImage(data, *size, size[0] * 3, QImage.Format_RGB888)
             painter.drawImage(0, 0, frame)
+            if self.editable:
+                rect = self.code_rect()
+                painter.setPen(QPen(QColor("#79d3ed"), 2, Qt.DashLine))
+                painter.drawRect(rect.adjusted(2, 2, -2, -2))
+                for handle in self.resize_handles().values():
+                    painter.fillRect(handle, QColor("#79d3ed"))
         except Exception as error:
             self.owner.pause()
             painter.setPen(QColor("#ffbc99"))
             painter.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, str(error))
+
+    def stage(self):
+        return QRectF(*stage_rect(self.width(), self.height(), self.owner.display_options["aspect_ratio"]))
+
+    def base_code_rect(self):
+        stage = self.stage()
+        width = max(720, int(self.owner.config.get("window", {}).get("width", 1280)))
+        height = max(1, round(width * stage.height() / stage.width()))
+        if self.editor:
+            rect = self.editor.code_bounds(width, height)
+            return QRectF(rect.x / width, rect.y / height,
+                          rect.width / width, rect.height / height)
+        return QRectF(.05, .25, .9, .5)
+
+    def code_rect(self):
+        stage, opts, base = self.stage(), self.owner.display_options, self.base_code_rect()
+        return QRectF(stage.x() + (opts["code_x"] + base.x() * opts["code_scale_x"]) * stage.width(),
+                      stage.y() + (opts["code_y"] + base.y() * opts["code_scale_y"]) * stage.height(),
+                      opts["code_scale_x"] * base.width() * stage.width(),
+                      opts["code_scale_y"] * base.height() * stage.height())
+
+    def resize_handles(self):
+        rect = self.code_rect()
+        return {name: QRectF(point.x() - 8, point.y() - 8, 16, 16)
+                for name, point in (("tl", rect.topLeft()), ("tr", rect.topRight()),
+                                    ("bl", rect.bottomLeft()), ("br", rect.bottomRight()))}
+
+    def resize_handle(self):
+        return self.resize_handles()["br"]
+
+    def corner_at(self, position):
+        for name, handle in self.resize_handles().items():
+            if handle.adjusted(-5, -5, 5, 5).contains(position):
+                return name
+        return None
+
+    def mousePressEvent(self, event):
+        if not self.editable or event.button() != Qt.LeftButton:
+            return
+        corner = self.corner_at(event.position())
+        if corner:
+            mode = corner
+        elif self.code_rect().contains(event.position()):
+            mode = "move"
+        else:
+            return
+        self.drag = mode, event.position(), dict(self.owner.display_options)
+        self.setCursor(Qt.ClosedHandCursor if mode == "move" else
+                       Qt.SizeFDiagCursor if mode in ("tl", "br") else Qt.SizeBDiagCursor)
+
+    def mouseMoveEvent(self, event):
+        if not self.editable:
+            return
+        if not self.drag:
+            corner = self.corner_at(event.position())
+            self.setCursor(Qt.SizeFDiagCursor if corner in ("tl", "br") else
+                           Qt.SizeBDiagCursor if corner else
+                           Qt.OpenHandCursor if self.code_rect().contains(event.position()) else Qt.ArrowCursor)
+            return
+        mode, start, baseline = self.drag
+        delta, stage = event.position() - start, self.stage()
+        dx, dy = delta.x() / stage.width(), delta.y() / stage.height()
+        if mode == "move":
+            values = {"code_x": baseline["code_x"] + dx, "code_y": baseline["code_y"] + dy}
+        else:
+            base = self.base_code_rect()
+            sx = max(.2, min(3, baseline["code_scale_x"] + dx / base.width() * (-1 if mode[1] == "l" else 1)))
+            sy = max(.2, min(3, baseline["code_scale_y"] + dy / base.height() * (-1 if mode[0] == "t" else 1)))
+            # Keep the opposite corner fixed, just like resizing a window.
+            anchor_x = base.right() if mode[1] == "l" else base.left()
+            anchor_y = base.bottom() if mode[0] == "t" else base.top()
+            values = {"code_scale_x": sx, "code_scale_y": sy,
+                      "code_x": baseline["code_x"] + (baseline["code_scale_x"] - sx) * anchor_x,
+                      "code_y": baseline["code_y"] + (baseline["code_scale_y"] - sy) * anchor_y}
+        self.owner.change_display(values)
+
+    def mouseReleaseEvent(self, event):
+        self.drag = None
+
+    def wheelEvent(self, event):
+        if not self.editable:
+            return super().wheelEvent(event)
+        factor = 1.1 ** (event.angleDelta().y() / 120)
+        opts = self.owner.display_options
+        # Zoom around the center of the code frame.
+        sx = max(.2, min(3, opts["code_scale_x"] * factor))
+        sy = max(.2, min(3, opts["code_scale_y"] * factor))
+        self.owner.change_display({"code_scale_x": sx, "code_scale_y": sy,
+            "code_x": opts["code_x"] + (opts["code_scale_x"] - sx) / 2,
+            "code_y": opts["code_y"] + (opts["code_scale_y"] - sy) / 2})
+        event.accept()
 
 
 class TimingCanvas(QWidget):
@@ -227,6 +325,10 @@ class Studio(QMainWindow):
         super().__init__()
         self.config_path = Path(config_path).resolve()
         self.config = tomllib.loads(self.config_path.read_text(encoding="utf-8-sig"))
+        self.display_options = {**DEFAULTS, **self.config.get("display", {})}
+        self.config["display"] = self.display_options
+        self.saved_display = dict(self.display_options)
+        self.presentation = True
         self.root = self.config_path.parent
         files, playback = self.config.get("files", {}), self.config.get("playback", {})
         self.project = TimingProject.open(self.root / files.get("lyrics", "assets/lyrics.txt"),
@@ -247,7 +349,7 @@ class Studio(QMainWindow):
         self.player.positionChanged.connect(self.audio_position_changed)
         self.player.errorOccurred.connect(lambda *args: self.status.setText("Không phát được nhạc: " + self.player.errorString()))
         self.player.mediaStatusChanged.connect(self.media_status_changed)
-        self.setWindowTitle("Lyric Code — Timing Studio")
+        self.setWindowTitle("Lyric Code")
         self.resize(1280, 850)
         self.setMinimumSize(900, 650)
         self.tabs = QTabWidget()
@@ -283,7 +385,7 @@ class Studio(QMainWindow):
         scroll.setMinimumHeight(315)
         self.timeline_scroll = scroll
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Câu lyric", "Bắt đầu (s)", "Duration / gõ (s)", "Kết thúc (s)"])
+        self.table.setHorizontalHeaderLabels(["Câu lyric", "Bắt đầu lời (s)", "Duration lyric (s)", "Kết thúc lời (s)"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         for col in (1, 2, 3):
             self.table.setColumnWidth(col, 160)
@@ -316,6 +418,7 @@ class Studio(QMainWindow):
         row.addWidget(zoom)
         layout.addLayout(row)
         self.tabs.addTab(settings, "Cài đặt thời gian")
+        self.build_display_tab()
         self.tabs.currentChanged.connect(lambda _: self.pause())
         # One transport controls both tabs and the same preview clock.
         container = QWidget()
@@ -339,11 +442,17 @@ class Studio(QMainWindow):
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.addWidget(self.tabs, 1)
         outer_layout.addWidget(container)
+        self.transport = container
         self.status = QLabel("Đang chuẩn bị nền…")
         self.status.setObjectName("status")
         outer_layout.addWidget(self.status)
         self.setCentralWidget(outer)
-        QShortcut(QKeySequence.Save, self, activated=self.save)
+        QShortcut(QKeySequence("Ctrl+S"), self, activated=self.show_settings)
+        QShortcut(QKeySequence("Ctrl+D"), self, activated=self.show_presentation)
+        QShortcut(QKeySequence("Ctrl+Shift+S"), self, activated=self.save)
+        QShortcut(QKeySequence("Space"), self, activated=self.presentation_play)
+        QShortcut(QKeySequence("R"), self, activated=self.presentation_restart)
+        QShortcut(QKeySequence("F11"), self, activated=self.toggle_fullscreen)
         QShortcut(QKeySequence.Undo, self, activated=self.undo)
         QShortcut(QKeySequence.Redo, self, activated=self.redo)
         self.refresh_table()
@@ -354,7 +463,116 @@ class Studio(QMainWindow):
         self.timer.setInterval(16)
         self.timer.timeout.connect(self.tick)
         self.timer.start()
+        self.show_presentation()
         QTimer.singleShot(50, self.prepare_preview)
+
+    def build_display_tab(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(QLabel("Kéo trong khung để di chuyển code • Nắm một trong 4 góc để đổi kích thước như cửa sổ • Cuộn chuột để zoom"))
+        controls = QHBoxLayout()
+        form = QFormLayout()
+        self.aspect_combo = QComboBox()
+        for label, value in (("Theo cửa sổ", "auto"), ("16:9 — Ngang", "16:9"),
+                             ("9:16 — Dọc", "9:16"), ("1:1 — Vuông", "1:1"),
+                             ("4:3", "4:3"), ("3:4", "3:4"), ("21:9", "21:9")):
+            self.aspect_combo.addItem(label, value)
+        self.aspect_combo.setCurrentIndex(max(0, self.aspect_combo.findData(self.display_options["aspect_ratio"])))
+        self.aspect_combo.currentIndexChanged.connect(lambda _: self.change_display({"aspect_ratio": self.aspect_combo.currentData()}))
+        form.addRow("Tỉ lệ khung hình", self.aspect_combo)
+        self.fit_combo = QComboBox()
+        for label, value in (("Hiện trọn ảnh", "contain"), ("Phủ kín khung", "cover"), ("Kéo giãn ảnh", "stretch")):
+            self.fit_combo.addItem(label, value)
+        self.fit_combo.setCurrentIndex(max(0, self.fit_combo.findData(self.display_options.get("background_fit", self.config.get("editor", {}).get("background_fit", "contain")))))
+        self.fit_combo.currentIndexChanged.connect(self.change_background_fit)
+        form.addRow("Cách đặt ảnh nền", self.fit_combo)
+        self.display_spins = {}
+        for key, label in (("code_x", "Vị trí ngang (%)"), ("code_y", "Vị trí dọc (%)"),
+                           ("code_scale_x", "Chiều rộng code (%)"), ("code_scale_y", "Chiều cao code (%)")):
+            spin = QDoubleSpinBox()
+            spin.setRange(-100 if key in ("code_x", "code_y") else 20, 100 if key in ("code_x", "code_y") else 300)
+            spin.setValue(self.display_options[key] * 100)
+            spin.setSingleStep(1)
+            spin.valueChanged.connect(lambda value, name=key: self.change_display({name: value / 100}))
+            self.display_spins[key] = spin
+            form.addRow(label, spin)
+        controls.addLayout(form)
+        buttons = QVBoxLayout()
+        for title, callback in (("Khôi phục hiển thị", lambda: self.change_display(DEFAULTS)),
+                                ("Lưu hiển thị", self.save_display),
+                                ("Trình chiếu (Ctrl+D)", self.show_presentation)):
+            button = QPushButton(title)
+            button.clicked.connect(callback)
+            buttons.addWidget(button)
+        buttons.addStretch()
+        controls.addLayout(buttons)
+        layout.addLayout(controls)
+        self.display_preview = Preview(self, editable=True)
+        layout.addWidget(self.display_preview, 1)
+        self.tabs.addTab(page, "Display Setting")
+
+    def change_background_fit(self):
+        fit = self.fit_combo.currentData()
+        self.change_display({"background_fit": fit})
+
+    def change_display(self, values):
+        for key, value in values.items():
+            if key in self.display_spins:
+                spin = self.display_spins[key]
+                value = max(spin.minimum() / 100, min(spin.maximum() / 100, value))
+                spin.blockSignals(True)
+                spin.setValue(value * 100)
+                spin.blockSignals(False)
+            self.display_options[key] = value
+        self.aspect_combo.blockSignals(True)
+        self.aspect_combo.setCurrentIndex(self.aspect_combo.findData(self.display_options["aspect_ratio"]))
+        self.aspect_combo.blockSignals(False)
+        self.preview.update()
+        self.display_preview.update()
+        self.status.setText("Hiển thị đã áp dụng — bấm Lưu hiển thị để dùng cho lần mở sau.")
+
+    def save_display(self):
+        try:
+            save_display_config(self.config_path, self.display_options)
+            self.saved_display = dict(self.display_options)
+            self.status.setText("Đã lưu cài đặt hiển thị.")
+            return True
+        except Exception as error:
+            QMessageBox.warning(self, "Chưa lưu được hiển thị", str(error))
+            return False
+
+    def show_settings(self):
+        self.pause()
+        self.presentation = False
+        self.tabs.tabBar().show()
+        self.transport.show()
+        self.status.show()
+        self.tabs.setCurrentIndex(getattr(self, "last_settings_tab", 1))
+        self.setWindowTitle("Lyric Code")
+
+    def show_presentation(self):
+        if self.tabs.currentIndex() > 0:
+            self.last_settings_tab = self.tabs.currentIndex()
+        self.tabs.setCurrentIndex(0)
+        self.tabs.tabBar().hide()
+        self.transport.hide()
+        self.status.hide()
+        self.presentation = True
+        self.setWindowTitle("Lyric Code")
+        self.preview.setFocus()
+        if self.ready and not self.playing:
+            self.toggle_play()
+
+    def presentation_play(self):
+        if self.presentation and self.ready:
+            self.toggle_play()
+
+    def presentation_restart(self):
+        if self.presentation and self.ready:
+            self.seek(0)
+
+    def toggle_fullscreen(self):
+        self.showNormal() if self.isFullScreen() else self.showFullScreen()
 
     @property
     def total_duration(self):
@@ -373,6 +591,7 @@ class Studio(QMainWindow):
             pg.font.init()
             pg.display.set_mode((1, 1), pg.HIDDEN)
             self.preview.editor = Editor(pg, self.config, self.root, self.make_timeline())
+            self.display_preview.editor = self.preview.editor
             files = self.config.get("files", {})
             background = (self.root / files["background"]).resolve() if files.get("background") else None
             playback = self.config.get("playback", {})
@@ -390,10 +609,14 @@ class Studio(QMainWindow):
             background.close()
             return
         self.preview.background = background
+        self.display_preview.background = background
         self.ready = True
         self.play_button.setEnabled(True)
         self.status.setText("Sẵn sàng. Mở Cài đặt thời gian để import MP3 và chỉnh từng câu.")
         self.preview.update()
+        self.display_preview.update()
+        if self.presentation:
+            self.toggle_play()
 
     def background_failed(self, error):
         from main import Background
@@ -455,7 +678,7 @@ class Studio(QMainWindow):
         self.refresh_preview()
         self.canvas.refresh()
         self.position_slider.setRange(0, int(self.total_duration * 1000))
-        self.status.setText("Có thay đổi chưa lưu — Ctrl+S hoặc Lưu JSON & áp dụng." if self.project.dirty else "Thời gian đã lưu.")
+        self.status.setText("Có thay đổi chưa lưu — Ctrl+Shift+S hoặc Lưu JSON & áp dụng." if self.project.dirty else "Thời gian đã lưu.")
         self.save_button.setText("Lưu JSON && áp dụng *" if self.project.dirty or self.music_path != self.persisted_music else "Lưu JSON && áp dụng")
 
     def select_row(self, row):
@@ -512,8 +735,11 @@ class Studio(QMainWindow):
         self.time_label.setText(f"{clock_text(self.seconds)} / {clock_text(self.total_duration)}")
         self.canvas.position = self.seconds
         self.canvas.update()
-        if self.tabs.currentIndex() == 0 and self.ready:
-            self.preview.update()
+        if self.ready:
+            if self.tabs.currentIndex() == 0:
+                self.preview.update()
+            elif self.tabs.currentIndex() == 2:
+                self.display_preview.update()
 
     def media_status_changed(self, status):
         if status == QMediaPlayer.EndOfMedia:
@@ -596,6 +822,8 @@ class Studio(QMainWindow):
         try:
             self.project.save()
             update_file_config(self.config_path, {"lyrics": self.project.target, "music": self.music_path})
+            if not self.save_display():
+                return False
             self.persisted_music = self.music_path
             self.after_edit()
             self.status.setText(f"Đã lưu {self.project.target} — thời gian được dùng ở lần mở tiếp theo.")
@@ -643,6 +871,12 @@ class Studio(QMainWindow):
         if not self.confirm_discard():
             event.ignore()
             return
+        if self.display_options != self.saved_display:
+            answer = QMessageBox.question(self, "Lưu hiển thị", "Lưu thay đổi hiển thị trước khi đóng?",
+                QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
+            if answer == QMessageBox.Cancel or (answer == QMessageBox.Save and not self.save_display()):
+                event.ignore()
+                return
         self.player.stop()
         self.player.setSource(QUrl())
         self.closing = True

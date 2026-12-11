@@ -37,3 +37,12 @@ default_line_seconds = 3.0 # Khoảng cách giữa các dòng khi dùng .txt
 default_type_seconds = 1.8
 music_volume = 0.8
 background_speed = 1.0 # Tốc độ GIF/video; 1 = bình thường, 0.5 = chậm, 2 = nhanh
+
+[display]
+aspect_ratio = "auto"
+code_x = 0.2518401682439537
+code_y = 0.15206611570247935
+code_scale_x = 0.5
+code_scale_y = 0.5
+background_fit = "cover"
+
