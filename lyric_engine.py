@@ -65,13 +65,16 @@ def load_lyrics(path: Path, interval: float = 3, duration: float = 1.8) -> list[
     return lines
 
 
-def lyrics_to_code(lines: list[Line], seed: int | str | None = None) -> list[Line]:
+def lyrics_to_code(lines: list[Line], seed: int | str | None = None, random_indent: bool = True) -> list[Line]:
     """Wrap ordinary lyrics in varied display code, once per loaded song.
 
     Lyric words used for identifiers are consumed, not repeated in the string.
-    Keep exactly one code row per phrase with its original schedule and indent.
+    Keep one row per phrase and its original schedule; optionally vary indentation.
     """
     rng = random.Random(None if seed == "random" else seed)
+    indent_rng = random.Random()
+    indent_rng.setstate(rng.getstate())
+    indent_level = 0
     previous_style = -1
     result = []
     for i, line in enumerate(lines):
@@ -110,7 +113,12 @@ def lyrics_to_code(lines: list[Line], seed: int | str | None = None) -> list[Lin
         # Avoid repeating the same template on adjacent nonempty lines.
         style = rng.choice([n for n in range(len(styles)) if n != previous_style])
         previous_style = style
-        result.append(Line(line.at, line.duration, styles[style], line.indent))
+        if random_indent:
+            # Move by at most one tab per phrase, bounded to two extra levels.
+            # Compute once on load, so pause/restart/seek never reshuffle rows.
+            indent_level = indent_rng.choice([level for level in range(3)
+                                             if abs(level - indent_level) == 1])
+        result.append(Line(line.at, line.duration, styles[style], min(32, line.indent + indent_level)))
     return result
 
 

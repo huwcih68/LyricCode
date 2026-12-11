@@ -2,7 +2,21 @@
 
 Trình diễn lời bài hát dạng code bằng Python + pygame-ce. Chạy độc lập, có nền ảnh/GIF/video, màu cú pháp, thụt dòng, số dòng tối thiểu hai chữ số, gợi ý tự hoàn thành và con trỏ. Lời bài hát chỉ được vẽ thành chữ, không được thực thi thành mã.
 
-Giao diện mặc định chỉ có code, số dòng và con trỏ trên nền phủ kín cửa sổ. Không có menu, tab, thanh trạng thái, minimap hay bảng trợ giúp. Hộp gợi ý tắt mặc định; có thể bật lại bằng `editor.autocomplete = true`. Cửa sổ có khung Windows với nút thu nhỏ, phóng to, đóng và có thể kéo/đổi kích thước (`window.borderless = false`). Esc thoát, F11 toàn màn hình. Đặt `borderless = true` để ẩn khung Windows. Lỗi nhạc hiển thị trong terminal.
+Chạy mặc định mở **Timing Studio**, cửa sổ phóng to với hai tab **Trình diễn** và **Cài đặt thời gian**. Phần trình diễn vẫn chỉ vẽ code, số dòng, con trỏ trên nền. Import MP3, nghe thử và chỉnh từng câu ngay trong phần mềm; không cần tự sửa timestamp bằng tay. Nền và sóng âm tải ở luồng riêng để cửa sổ vẫn dùng được khi GIF lớn đang tải.
+
+## Chỉnh thời gian theo MP3
+
+1. Chạy `run.bat`, chọn tab **Cài đặt thời gian**.
+2. Bấm **Import MP3** để chọn nhạc. Lời lấy từ cấu hình hiện tại; **Import lyric** để chọn TXT/LRC/JSON khác.
+3. Bấm **Phát** để nghe. Bấm lên sóng âm hoặc kéo thanh phát phía dưới để tua. **Nghe từ câu đang chọn** phát từ đầu câu; **Đặt đầu câu tại con trỏ** lấy vị trí nhạc hiện tại làm mốc bắt đầu câu.
+4. Chỉnh cột **Bắt đầu (s)** và **Duration / gõ (s)** trong bảng, hoặc kéo hai mép đoạn lyric trên timeline. Kéo giữa đoạn để di chuyển cả câu. Các đoạn ở hai hàng xen kẽ giúp dễ kéo mép khi câu nối liền nhau. Có thanh zoom và cuộn ngang.
+5. **Dịch các câu sau** bật mặc định: tăng duration 0.5 giây thì các câu sau dịch 0.5 giây, giữ khoảng nghỉ cũ. Tắt nếu muốn giữ nguyên mốc các câu sau. Những chỉnh sửa làm câu đè lên câu liền kề được từ chối, có thông báo.
+6. Chuyển qua tab **Trình diễn** để xem thử. Nút Phát/Tạm dừng và thanh thời gian dùng chung; đổi tab sẽ tạm dừng. Kiểu code/tab ngẫu nhiên giữ ổn định trong cùng phiên chỉnh.
+7. Bấm **Lưu JSON & áp dụng** hoặc **Ctrl+S**. Nếu mở TXT/LRC, thời gian được ghi sang JSON cùng tên, cùng thư mục; TXT/LRC không bị sửa. Nếu mở JSON, cập nhật chính JSON đó. Đồng thời cập nhật `files.lyrics` và `files.music` trong config.toml để lần mở sau dùng đúng file đã lưu.
+
+**Duration** là thời gian gõ hết cả dòng code, tính từ `at`; phần còn lại trước câu tiếp theo là khoảng nghỉ. Lần đầu với TXT dùng `default_line_seconds` và `default_type_seconds`; LRC giữ timestamp, JSON giữ mốc có sẵn. Nếu TXT có JSON cùng tên, cùng nội dung lời, Studio lấy lại timing trong JSON để không bỏ mất chỉnh sửa cũ. Nút **Thời gian mặc định** đặt lại toàn bài theo cấu hình; có xác nhận và hoàn tác. **Ctrl+Z / Ctrl+Y** hoàn tác/làm lại. Khi đóng hoặc import lời khác, phần mềm hỏi lưu nếu có thay đổi chưa lưu.
+
+Sóng âm MP3 đọc bằng miniaudio; nghe nhạc bằng Qt Multimedia. Đồng hồ lời lấy vị trí phát nhạc, không chạy trước trong lúc audio đang đệm. Video nền không phát tiếng.
 
 ## Chạy trên Windows
 
@@ -14,9 +28,9 @@ python -m venv .venv
 .\.venv\Scripts\python.exe main.py
 ```
 
-Sau khi cài xong, những lần sau có thể nhấp đúp `run.bat`.
+Sau khi cài xong, những lần sau có thể nhấp đúp `run.bat`. Nếu cập nhật từ bản cũ, chạy lại lệnh cài requirements để thêm giao diện và bộ đọc sóng âm.
 
-Khi mở, chương trình tải nền/font/nhạc và vẽ sẵn khung hình đầu khi cửa sổ còn ẩn, rồi mới hiện cửa sổ phóng to. GIF lớn có thể mất vài giây chuẩn bị; đồng hồ lyric và nhạc chỉ bắt đầu sau bước này.
+Studio chờ bạn bấm Phát rồi mới chạy. GIF lớn có thể mất vài giây chuẩn bị; bảng chỉnh thời gian vẫn dùng được trong lúc tải.
 
 Chưa thêm ảnh hoặc nhạc vẫn chạy được với nền mặc định và lời minh họa.
 
@@ -48,7 +62,7 @@ Hỗ trợ đuôi MP4, WebM, MKV, MOV, AVI, M4V khi codec của OpenCV giải m�
 
 ## Nhập lời và chỉnh nhịp
 
-Mặc định đã bật **tự chuyển lời thành code**. Chỉ cần dán lời bình thường vào `assets/lyrics.txt`, mỗi dòng một câu, lưu UTF-8 rồi nhấn F5:
+Mặc định đã bật **tự chuyển lời thành code**. Chỉ cần dán lời bình thường vào `assets/lyrics.txt`, mỗi dòng một câu, lưu UTF-8 rồi chọn **Import lyric** trong Studio (hoặc F5 trong chế độ `--player`):
 
 ```text
 Một ngày thật đẹp
@@ -68,7 +82,7 @@ Có 8 mẫu code gọn trên một dòng: arrow function `=>`, object `{}`, mả
 motNgay(() => { return "thật đẹp"; });
 ```
 
-Tên hàm/biến lấy từ lời. Các từ đã dùng trong tên không được in lặp lại trong chuỗi; tên chuyển sang camelCase không dấu, phần lời còn lại giữ dấu và dấu câu. Nếu câu bắt đầu bằng số/ký hiệu thì dùng tên dự phòng `lyric` và giữ nguyên câu trong chuỗi. Giữ nguyên `at`, `duration` và mức thụt dòng của từng câu. Các câu quá sát nhau sẽ gõ nhanh hơn để kịp câu tiếp theo. File nguồn không bị sửa. Chế độ này tạo code trang trí bằng mẫu, không dùng AI phân tích ý nghĩa.
+Tên hàm/biến lấy từ lời. Các từ đã dùng trong tên không được in lặp lại trong chuỗi; tên chuyển sang camelCase không dấu, phần lời còn lại giữ dấu và dấu câu. Nếu câu bắt đầu bằng số/ký hiệu thì dùng tên dự phòng `lyric` và giữ nguyên câu trong chuỗi. Giữ nguyên `at` và `duration`. Mặc định `auto_code.random_indent = true` thêm 0–2 tab so với mức thụt gốc, mỗi câu chỉ dịch một cấp để nhìn tự nhiên. Đặt `false` để giữ nguyên thụt dòng trong file lời. Vị trí được chọn một lần khi nạp, giữ ổn định khi gõ, tạm dừng, tua hoặc nhấn R. Các câu quá sát nhau sẽ gõ nhanh hơn để kịp câu tiếp theo. File nguồn không bị sửa. Chế độ này tạo code trang trí bằng mẫu, không dùng AI phân tích ý nghĩa.
 
 Trong config.toml:
 
@@ -78,7 +92,7 @@ enabled = true
 seed = "random"
 ```
 
-`seed = "random"` tạo kiểu mới mỗi lần mở hoặc F5. Nhấn R phát lại đúng kiểu hiện tại. Đặt `seed = 42` (hoặc số khác) để giữ cố định kết quả giữa các lần mở.
+`seed = "random"` tạo kiểu mới mỗi phiên Studio; chỉnh thời gian và phát lại giữ nguyên kiểu trong phiên đó. Chế độ `--player` tạo kiểu mới khi mở hoặc F5, nhấn R phát lại đúng kiểu hiện tại. Đặt `seed = 42` (hoặc số khác) để giữ cố định kết quả giữa các lần mở.
 
 Muốn tự viết code theo ý mình, đặt `enabled = false`, đổi `files.lyrics = "assets/lyrics.json"` và dùng mẫu có sẵn:
 
@@ -106,9 +120,11 @@ Cũng có thể đổi cấu hình sang `lyrics = "assets/song.lrc"`:
 
 Hoặc `lyrics = "assets/song.txt"`, mỗi dòng một câu. Khoảng thời gian giữa các câu dùng `default_line_seconds`, thời gian gõ dùng `default_type_seconds`. LRC dùng thời lượng gõ mặc định; JSON cho phép chỉnh từng câu kỹ hơn. LRC hỗ trợ nhiều timestamp trên một dòng và `[offset:...]` tính bằng mili giây. Cả ba định dạng đều hỗ trợ `auto_code`. Khi tắt chế độ này, TXT giữ thụt dòng theo nhóm 4 dấu cách hoặc tab và LRC hiện nguyên văn lời.
 
-`start_delay` cho khoảng chờ trước khi bắt đầu cả nhạc và lời. Canh `at` theo bản nhạc thực tế của bạn. Chương trình không tự nhận diện giọng hát hay đồng bộ lời từ âm thanh.
+Trong chế độ `--player`, `start_delay` cho khoảng chờ trước khi bắt đầu cả nhạc và lời. Studio dùng vị trí phát nhạc trực tiếp; muốn câu đầu xuất hiện muộn, chỉnh **Bắt đầu (s)** của câu đó. Chương trình không tự nhận diện giọng hát hay đồng bộ lời từ âm thanh.
 
 ## Điều khiển
+
+Các phím bên dưới dành cho cửa sổ trình diễn riêng (chế độ cũ), mở bằng `python main.py --player`. Mặc định `python main.py` mở Studio hai tab; dùng các nút trên giao diện và Ctrl+S / Ctrl+Z / Ctrl+Y để chỉnh.
 
 Mặc định cửa sổ mở ở trạng thái phóng to (`window.maximized = true`), vẫn có nút thu nhỏ, khôi phục và đóng của Windows. `fullscreen = false` giữ thanh tiêu đề; F11 chuyển sang chế độ toàn màn hình sẽ ẩn thanh này, nhấn F11 lần nữa để trở lại.
 
@@ -126,20 +142,20 @@ Khả năng tua nhạc phụ thuộc định dạng và codec SDL_mixer. Nếu c
 
 ## Tùy chỉnh giao diện
 
-Sửa `[editor]` trong config.toml:
+Sửa `[editor]` trong config.toml rồi mở lại Studio để áp dụng (F5 nếu dùng `--player`):
 
 - `font`: đường dẫn `.ttf` có tiếng Việt, hoặc để trống để tìm Cascadia Code / Consolas / font mono hệ thống.
 - `font_size`, `line_spacing`, `indent_spaces`: cỡ chữ, giãn dòng, độ thụt.
 - `vertical_offset`: khối code được căn giữa theo chiều dọc rồi đẩy lên theo tỷ lệ chiều cao cửa sổ; mặc định `0.05` (5%). Đặt `0` để giữa hẳn. Vị trí dựa trên tổng số dòng để chữ không nhảy khi gõ thêm câu; bài dài tự cuộn trong vùng này.
 - `background_dim`: từ 0 đến 1.
-- `background_fit`: `"contain"` (mặc định) hiện trọn nền, giữ tỷ lệ; `"cover"` phủ kín cửa sổ, có thể cắt mép; `"stretch"` kéo giãn kín cửa sổ, có thể méo hình. Áp dụng cho ảnh, GIF và video, tự cập nhật khi đổi kích thước cửa sổ. Nhấn F5 sau khi sửa cấu hình.
+- `background_fit`: `"contain"` (mặc định) hiện trọn nền, giữ tỷ lệ; `"cover"` phủ kín cửa sổ, có thể cắt mép; `"stretch"` kéo giãn kín cửa sổ, có thể méo hình. Áp dụng cho ảnh, GIF và video, tự cập nhật khi đổi kích thước cửa sổ.
 - `active_typing_ms`: khoảng giữ con trỏ sáng sau ký tự cuối, mặc định 420 ms. Biến `is_actively_typing` nằm trong `Editor.draw()` ở main.py.
 - `cursor_blink_ms`: chu kỳ một pha sáng/tắt khi nghỉ.
 - `autocomplete`, `autocomplete_hold_ms`: bật gợi ý, thời gian giữ hộp sau khi hoàn tất từ.
 
 Câu dài tự cuộn ngang để giữ con trỏ trong vùng nhìn; nhiều dòng tự cuộn dọc. Đây là cửa sổ trình diễn, chưa phải editor cho phép sửa chữ trực tiếp.
 
-`main.py` xử lý cửa sổ, nền, nhạc và giao diện. `video_background.py` đọc khung hình video và lặp theo timeline. `lyric_engine.py` xử lý đọc lời, thời gian gõ và tách màu cú pháp.
+`studio.py` xử lý hai tab, phát MP3 và timeline; `audio_waveform.py` đọc sóng âm; `timing_project.py` quản lý chỉnh thời gian, hoàn tác và lưu JSON. `main.py` chứa bộ vẽ trình diễn và chế độ `--player`. `video_background.py` đọc video và lặp theo timeline. `lyric_engine.py` đọc lời, tính thời gian gõ và tách màu cú pháp.
 
 Xuất một ảnh xem trước để kiểm tra layout (không mở cửa sổ):
 

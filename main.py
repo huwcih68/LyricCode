@@ -273,7 +273,11 @@ def run():
     parser.add_argument("--config", type=Path, default=BASE / "config.toml")
     parser.add_argument("--screenshot", type=Path, help="Render a frame to PNG and exit")
     parser.add_argument("--at", type=float, default=8, help="Timeline seconds for --screenshot")
+    parser.add_argument("--player", action="store_true", help="Open the standalone presentation without timing tabs")
     args = parser.parse_args()
+    if not args.screenshot and not args.player:
+        from studio import launch
+        return launch(args.config)
     if args.screenshot:
         os.environ["SDL_VIDEODRIVER"] = "dummy"
         os.environ["SDL_AUDIODRIVER"] = "dummy"
@@ -288,7 +292,8 @@ def run():
     lines = load_lyrics(path, playback.get("default_line_seconds", 3), playback.get("default_type_seconds", 1.8))
     auto_code = config.get("auto_code", {})
     if auto_code.get("enabled", False):
-        lines = lyrics_to_code(lines, seed=auto_code.get("seed", "random"))
+        lines = lyrics_to_code(lines, seed=auto_code.get("seed", "random"),
+                               random_indent=auto_code.get("random_indent", True))
     timeline = Timeline(lines)
     pg.display.init()
     pg.font.init()

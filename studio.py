@@ -1,0 +1,663 @@
+"""Two-tab desktop studio for previewing code and editing lyric timing."""
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+import sys
+import time
+import tomllib
+
+from PySide6.QtCore import Qt, QTimer, QUrl, QThreadPool, Signal, QRectF, QPointF, QObject, QRunnable
+from PySide6.QtGui import QColor, QPainter, QPen, QImage, QKeySequence, QShortcut
+from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QTabWidget, QVBoxLayout, QHBoxLayout,
+    QLabel, QPushButton, QFileDialog, QTableWidget, QTableWidgetItem,
+    QDoubleSpinBox, QCheckBox, QSlider, QScrollArea, QSplitter, QMessageBox,
+    QHeaderView, QAbstractItemView,
+)
+
+from lyric_engine import Timeline, lyrics_to_code
+from timing_project import TimingProject, update_file_config
+from audio_waveform import WaveformJob
+
+
+STYLE = """
+QWidget { background: #101722; color: #dce6f4; font: 10pt 'Segoe UI'; }
+QTabWidget::pane { border: 0; }
+QTabBar::tab { background: #172231; padding: 13px 30px; margin-right: 3px; }
+QTabBar::tab:selected { background: #263b53; color: #8ed9f7; }
+QPushButton { background: #25374c; border: 1px solid #3a506b; border-radius: 5px; padding: 7px 13px; }
+QPushButton:hover { background: #334e6b; }
+QPushButton:disabled { color: #637086; }
+QPushButton#save { background: #216b80; font-weight: bold; }
+QDoubleSpinBox { background: #1b293a; padding: 5px; border: 1px solid #3b526d; }
+QTableWidget { background: #141e2b; gridline-color: #2a3c51; selection-background-color: #264b69; }
+QHeaderView::section { background: #213044; padding: 8px; border: 0; }
+QSlider::groove:horizontal { height: 6px; background: #2c4058; }
+QSlider::handle:horizontal { background: #79d3ed; width: 13px; margin: -5px 0; border-radius: 5px; }
+QLabel#status { color: #98bfd5; padding: 5px; }
+"""
+
+
+def clock_text(seconds):
+    return f"{int(seconds // 60):02d}:{seconds % 60:06.3f}"
+
+
+class ResourceSignals(QObject):
+    ready = Signal(object)
+    failed = Signal(str)
+
+
+class ResourceJob(QRunnable):
+    def __init__(self, path, speed):
+        super().__init__()
+        self.path, self.speed = path, speed
+        self.signals = ResourceSignals()
+
+    def run(self):
+        try:
+            from main import Background
+            self.signals.ready.emit(Background(self.path, self.speed))
+        except Exception as error:
+            self.signals.failed.emit(str(error))
+
+
+class Preview(QWidget):
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+        self.editor = self.background = self.surface = None
+        self.setMinimumSize(480, 270)
+        self.setAutoFillBackground(False)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#080c16"))
+        if self.editor is None or self.background is None:
+            painter.setPen(QColor("#a2b8ce"))
+            painter.drawText(self.rect(), Qt.AlignCenter, "Đang chuẩn bị nền…")
+            return
+        import pygame as pg
+        try:
+            size = max(1, self.width()), max(1, self.height())
+            if self.surface is None or self.surface.get_size() != size:
+                self.surface = pg.Surface(size)
+            opts = self.editor.options
+            self.background.draw(self.surface, self.owner.seconds,
+                                 max(0, min(1, opts.get("background_dim", .52))),
+                                 opts.get("background_fit", "contain"))
+            self.editor.draw(self.surface, self.owner.seconds, not self.owner.playing, .016)
+            data = pg.image.tobytes(self.surface, "RGB")
+            frame = QImage(data, *size, size[0] * 3, QImage.Format_RGB888)
+            painter.drawImage(0, 0, frame)
+        except Exception as error:
+            self.owner.pause()
+            painter.setPen(QColor("#ffbc99"))
+            painter.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, str(error))
+
+
+class TimingCanvas(QWidget):
+    selected = Signal(int)
+    seek = Signal(float)
+    changed = Signal()
+
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+        self.pps = 45
+        self.selection = 0
+        self.position = 0
+        self.peaks = []
+        self.audio_duration = 0
+        self.drag = None
+        self.setMouseTracking(True)
+        self.refresh()
+
+    @property
+    def duration(self):
+        return max(10, self.audio_duration, self.owner.project.end + 2)
+
+    def refresh(self):
+        self.setFixedSize(max(800, int(self.duration * self.pps) + 40), 290)
+        self.update()
+
+    def lane(self, i):
+        # Two staggered lanes expose both handles even for back-to-back phrases.
+        line = self.owner.project.lines[i]
+        return QRectF(line.at * self.pps, 124 + (i % 2) * 65,
+                      max(5, line.duration * self.pps), 50)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(event.rect(), QColor("#0c1420"))
+        clip = event.rect()
+        step = 1 if self.pps >= 60 else 5 if self.pps >= 18 else 10
+        for second in range(max(0, int(clip.left() / self.pps) // step * step), int(clip.right() / self.pps) + step, step):
+            x = second * self.pps
+            p.setPen(QColor("#24374c"))
+            p.drawLine(QPointF(x, 25), QPointF(x, 270))
+            p.setPen(QColor("#91abc1"))
+            p.drawText(QPointF(x + 4, 19), clock_text(second)[:-4])
+        p.setPen(QColor("#5596ac"))
+        if self.peaks and self.audio_duration:
+            for i, peak in enumerate(self.peaks):
+                x = i / len(self.peaks) * self.audio_duration * self.pps
+                if clip.left() - 1 <= x <= clip.right() + 1:
+                    p.drawLine(QPointF(x, 75 - peak * 35), QPointF(x, 75 + peak * 35))
+        else:
+            p.drawText(20, 78, "Import MP3 để nghe và xem sóng âm")
+        for i, line in enumerate(self.owner.project.lines):
+            rect = self.lane(i)
+            if not rect.intersects(QRectF(clip)):
+                continue
+            p.setPen(QPen(QColor("#a3e8ff" if i == self.selection else "#3d728d"), 2 if i == self.selection else 1))
+            p.setBrush(QColor("#2b637c" if i == self.selection else "#19394f"))
+            p.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 5, 5)
+            p.save()
+            p.setClipRect(rect.adjusted(8, 3, -8, -3))
+            p.setPen(QColor("#ecf6ff"))
+            p.drawText(rect.adjusted(10, 5, -8, -5), Qt.AlignVCenter, f"{i+1:02d}  {line.text}")
+            p.restore()
+            p.setPen(QPen(QColor("#89cce4"), 2))
+            for x in (rect.left() + 5, rect.right() - 5):
+                p.drawLine(QPointF(x, rect.top() + 16), QPointF(x, rect.bottom() - 16))
+        x = self.position * self.pps
+        p.setPen(QPen(QColor("#ffc07f"), 2))
+        p.drawLine(QPointF(x, 0), QPointF(x, 268))
+        p.setPen(QColor("#7894ac"))
+        p.drawText(12, 283, "Kéo mép: chỉnh đầu/cuối  •  Kéo giữa: di chuyển câu  •  Bấm sóng âm: tua nhạc")
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton:
+            return
+        pos = event.position()
+        for i in reversed(range(len(self.owner.project.lines))):
+            rect = self.lane(i)
+            if rect.contains(pos):
+                self.selected.emit(i)
+                self.owner.pause()
+                mode = "start" if pos.x() - rect.left() < 9 else "end" if rect.right() - pos.x() < 9 else "move"
+                self.drag = (i, mode, pos.x(), list(self.owner.project.lines))
+                return
+        self.seek.emit(max(0, min(self.duration, pos.x() / self.pps)))
+
+    def mouseMoveEvent(self, event):
+        pos = event.position()
+        if not self.drag:
+            cursor = Qt.ArrowCursor
+            for i in range(len(self.owner.project.lines)):
+                rect = self.lane(i)
+                if rect.contains(pos):
+                    cursor = Qt.SizeHorCursor if min(pos.x()-rect.left(), rect.right()-pos.x()) < 9 else Qt.OpenHandCursor
+                    break
+            self.setCursor(cursor)
+            return
+        i, mode, x, baseline = self.drag
+        old = baseline[i]
+        delta = round((pos.x() - x) / self.pps, 2)
+        at, duration = old.at, old.duration
+        if mode == "end":
+            duration = max(.05, old.duration + delta)
+        elif mode == "start":
+            at = max(0, min(old.at + old.duration - .05, old.at + delta))
+            duration = old.duration + old.at - at
+        else:
+            at = max(0, old.at + delta)
+        try:
+            self.owner.project.edit(i, at, duration, self.owner.ripple.isChecked(), baseline, record=False)
+            self.owner.refresh_table()
+            self.owner.refresh_preview()
+            self.changed.emit()
+            self.refresh()
+        except ValueError as error:
+            self.owner.status.setText(str(error))
+
+    def mouseReleaseEvent(self, event):
+        if self.drag:
+            baseline = self.drag[3]
+            if baseline != self.owner.project.lines:
+                self.owner.project.checkpoint(baseline)
+            self.drag = None
+            self.owner.after_edit()
+
+
+class Studio(QMainWindow):
+    def __init__(self, config_path):
+        super().__init__()
+        self.config_path = Path(config_path).resolve()
+        self.config = tomllib.loads(self.config_path.read_text(encoding="utf-8-sig"))
+        self.root = self.config_path.parent
+        files, playback = self.config.get("files", {}), self.config.get("playback", {})
+        self.project = TimingProject.open(self.root / files.get("lyrics", "assets/lyrics.txt"),
+                                          playback.get("default_line_seconds", 3), playback.get("default_type_seconds", 1.8))
+        self.music_path = (self.root / files["music"]).resolve() if files.get("music") else None
+        self.persisted_music = self.music_path
+        self.playing = False
+        self.seconds = 0.0
+        self.last_tick = time.perf_counter()
+        self.ready = False
+        self.closing = False
+        self.jobs = []
+        self.audio = QAudioOutput(self)
+        self.audio.setVolume(playback.get("music_volume", .8))
+        self.player = QMediaPlayer(self)
+        self.player.setAudioOutput(self.audio)
+        self.player.durationChanged.connect(self.audio_duration_changed)
+        self.player.positionChanged.connect(self.audio_position_changed)
+        self.player.errorOccurred.connect(lambda *args: self.status.setText("Không phát được nhạc: " + self.player.errorString()))
+        self.player.mediaStatusChanged.connect(self.media_status_changed)
+        self.setWindowTitle("Lyric Code — Timing Studio")
+        self.resize(1280, 850)
+        self.setMinimumSize(900, 650)
+        self.tabs = QTabWidget()
+        self.setCentralWidget(self.tabs)
+        main = QWidget()
+        main_layout = QVBoxLayout(main)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        self.preview = Preview(self)
+        main_layout.addWidget(self.preview)
+        self.tabs.addTab(main, "Trình diễn")
+        settings = QWidget()
+        layout = QVBoxLayout(settings)
+        toolbar = QHBoxLayout()
+        for title, callback in (("Import MP3", self.import_audio), ("Import lyric", self.import_lyrics),
+                                ("Hoàn tác", self.undo), ("Làm lại", self.redo), ("Thời gian mặc định", self.defaults)):
+            button = QPushButton(title)
+            button.clicked.connect(callback)
+            toolbar.addWidget(button)
+        toolbar.addStretch()
+        self.save_button = QPushButton("Lưu JSON && áp dụng")
+        self.save_button.setObjectName("save")
+        self.save_button.clicked.connect(self.save)
+        toolbar.addWidget(self.save_button)
+        layout.addLayout(toolbar)
+        self.audio_label = QLabel("Chưa chọn MP3")
+        layout.addWidget(self.audio_label)
+        self.canvas = TimingCanvas(self)
+        self.canvas.selected.connect(self.select_row)
+        self.canvas.seek.connect(self.seek)
+        scroll = QScrollArea()
+        scroll.setWidget(self.canvas)
+        scroll.setWidgetResizable(False)
+        scroll.setMinimumHeight(315)
+        self.timeline_scroll = scroll
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Câu lyric", "Bắt đầu (s)", "Duration / gõ (s)", "Kết thúc (s)"])
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        for col in (1, 2, 3):
+            self.table.setColumnWidth(col, 160)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.itemSelectionChanged.connect(self.table_selection)
+        splitter = QSplitter(Qt.Vertical)
+        splitter.addWidget(scroll)
+        splitter.addWidget(self.table)
+        splitter.setSizes([315, 350])
+        layout.addWidget(splitter, 1)
+        row = QHBoxLayout()
+        self.ripple = QCheckBox("Dịch các câu sau khi đổi thời gian")
+        self.ripple.setChecked(True)
+        row.addWidget(self.ripple)
+        cue = QPushButton("Đặt đầu câu tại con trỏ")
+        cue.clicked.connect(self.cue_selected)
+        row.addWidget(cue)
+        listen = QPushButton("Nghe từ câu đang chọn")
+        listen.clicked.connect(self.listen_selected)
+        row.addWidget(listen)
+        row.addStretch()
+        row.addWidget(QLabel("Zoom timeline"))
+        zoom = QSlider(Qt.Horizontal)
+        zoom.setRange(10, 180)
+        zoom.setValue(45)
+        zoom.setMaximumWidth(170)
+        zoom.valueChanged.connect(self.zoom)
+        row.addWidget(zoom)
+        layout.addLayout(row)
+        self.tabs.addTab(settings, "Cài đặt thời gian")
+        self.tabs.currentChanged.connect(lambda _: self.pause())
+        # One transport controls both tabs and the same preview clock.
+        container = QWidget()
+        transport = QHBoxLayout(container)
+        self.play_button = QPushButton("▶ Phát")
+        self.play_button.clicked.connect(self.toggle_play)
+        self.play_button.setEnabled(False)
+        restart = QPushButton("↺ Từ đầu")
+        restart.clicked.connect(lambda: self.seek(0))
+        transport.addWidget(self.play_button)
+        transport.addWidget(restart)
+        self.position_slider = QSlider(Qt.Horizontal)
+        self.position_slider.setRange(0, int(self.total_duration * 1000))
+        self.position_slider.sliderPressed.connect(self.pause)
+        self.position_slider.sliderMoved.connect(lambda value: self.seek(value / 1000))
+        transport.addWidget(self.position_slider, 1)
+        self.time_label = QLabel()
+        transport.addWidget(self.time_label)
+        outer = QWidget()
+        outer_layout = QVBoxLayout(outer)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.addWidget(self.tabs, 1)
+        outer_layout.addWidget(container)
+        self.status = QLabel("Đang chuẩn bị nền…")
+        self.status.setObjectName("status")
+        outer_layout.addWidget(self.status)
+        self.setCentralWidget(outer)
+        QShortcut(QKeySequence.Save, self, activated=self.save)
+        QShortcut(QKeySequence.Undo, self, activated=self.undo)
+        QShortcut(QKeySequence.Redo, self, activated=self.redo)
+        self.refresh_table()
+        self.select_row(0)
+        if self.music_path:
+            self.load_audio(self.music_path)
+        self.timer = QTimer(self)
+        self.timer.setInterval(16)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start()
+        QTimer.singleShot(50, self.prepare_preview)
+
+    @property
+    def total_duration(self):
+        return max(self.project.end + 1, self.player.duration() / 1000, 1)
+
+    def prepare_preview(self):
+        if self.ready or self.closing or getattr(self, "preparing", False):
+            return
+        self.preparing = True
+        try:
+            import os
+            os.environ["SDL_VIDEODRIVER"] = "dummy"
+            import pygame as pg
+            from main import Editor
+            pg.display.init()
+            pg.font.init()
+            pg.display.set_mode((1, 1), pg.HIDDEN)
+            self.preview.editor = Editor(pg, self.config, self.root, self.make_timeline())
+            files = self.config.get("files", {})
+            background = (self.root / files["background"]).resolve() if files.get("background") else None
+            playback = self.config.get("playback", {})
+            job = ResourceJob(background, playback.get("background_speed", playback.get("gif_speed", 1)))
+            job.signals.ready.connect(self.background_ready)
+            job.signals.failed.connect(self.background_failed)
+            self.jobs.append(job)
+            QThreadPool.globalInstance().start(job)
+        except Exception as error:
+            self.preview.editor = None
+            self.status.setText(f"Không chuẩn bị được giao diện: {error}")
+
+    def background_ready(self, background):
+        if self.closing:
+            background.close()
+            return
+        self.preview.background = background
+        self.ready = True
+        self.play_button.setEnabled(True)
+        self.status.setText("Sẵn sàng. Mở Cài đặt thời gian để import MP3 và chỉnh từng câu.")
+        self.preview.update()
+
+    def background_failed(self, error):
+        from main import Background
+        self.background_ready(Background(None, 1))
+        self.status.setText(f"Không mở được nền, đang dùng nền mặc định: {error}")
+
+    def make_timeline(self):
+        auto = self.config.get("auto_code", {})
+        # Stable styling across edits: timing changes must not reshuffle code.
+        if not hasattr(self, "style_seed"):
+            import random
+            seed = auto.get("seed", "random")
+            self.style_seed = random.randrange(2**32) if seed == "random" else seed
+        lines = self.project.lines
+        if auto.get("enabled", False):
+            lines = lyrics_to_code(lines, self.style_seed, auto.get("random_indent", True))
+        return Timeline(lines)
+
+    def refresh_preview(self):
+        if self.preview.editor:
+            self.preview.editor.timeline = self.make_timeline()
+            self.preview.editor.popup_memory = None
+            self.preview.update()
+
+    def refresh_table(self):
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(self.project.lines))
+        for i, line in enumerate(self.project.lines):
+            self.table.setItem(i, 0, QTableWidgetItem(f"{i+1:02d}  {line.text}"))
+            for column, value in ((1, line.at), (2, line.duration)):
+                spin = self.table.cellWidget(i, column)
+                if spin is None:
+                    spin = QDoubleSpinBox()
+                    spin.setRange(0 if column == 1 else .05, 86400)
+                    spin.setDecimals(3)
+                    spin.setSingleStep(.05)
+                    spin.setKeyboardTracking(False)
+                    spin.valueChanged.connect(lambda value, row=i, col=column: self.numeric_edit(row, col, value))
+                    self.table.setCellWidget(i, column, spin)
+                spin.blockSignals(True)
+                spin.setValue(value)
+                spin.blockSignals(False)
+            self.table.setItem(i, 3, QTableWidgetItem(clock_text(line.at + line.duration)))
+        self.table.blockSignals(False)
+
+    def numeric_edit(self, row, column, value):
+        self.pause()
+        try:
+            self.project.edit(row, at=value if column == 1 else None,
+                              duration=value if column == 2 else None, ripple=self.ripple.isChecked())
+            self.select_row(row)
+            self.after_edit()
+        except ValueError as error:
+            self.status.setText(str(error))
+            self.refresh_table()
+
+    def after_edit(self):
+        self.refresh_table()
+        self.refresh_preview()
+        self.canvas.refresh()
+        self.position_slider.setRange(0, int(self.total_duration * 1000))
+        self.status.setText("Có thay đổi chưa lưu — Ctrl+S hoặc Lưu JSON & áp dụng." if self.project.dirty else "Thời gian đã lưu.")
+        self.save_button.setText("Lưu JSON && áp dụng *" if self.project.dirty or self.music_path != self.persisted_music else "Lưu JSON && áp dụng")
+
+    def select_row(self, row):
+        if 0 <= row < len(self.project.lines):
+            self.canvas.selection = row
+            self.table.blockSignals(True)
+            self.table.selectRow(row)
+            self.table.blockSignals(False)
+            self.canvas.update()
+
+    def table_selection(self):
+        if self.table.currentRow() >= 0:
+            self.canvas.selection = self.table.currentRow()
+            self.canvas.update()
+
+    def toggle_play(self):
+        if self.playing:
+            self.pause()
+        else:
+            if self.seconds >= self.total_duration - .02:
+                self.seek(0)
+            self.playing = True
+            self.last_tick = time.perf_counter()
+            if self.music_path:
+                self.player.setPosition(round(self.seconds * 1000))
+                self.player.play()
+            self.play_button.setText("⏸ Tạm dừng")
+
+    def pause(self):
+        self.playing = False
+        self.player.pause()
+        if hasattr(self, "play_button"):
+            self.play_button.setText("▶ Phát")
+
+    def seek(self, seconds):
+        self.seconds = max(0, min(seconds, self.total_duration))
+        self.player.setPosition(round(self.seconds * 1000))
+        self.last_tick = time.perf_counter()
+        self.tick()
+
+    def tick(self):
+        now = time.perf_counter()
+        if self.playing:
+            if self.music_path:
+                self.seconds = self.player.position() / 1000
+            else:
+                self.seconds += now - self.last_tick
+            if self.seconds >= self.total_duration:
+                self.pause()
+        self.last_tick = now
+        self.position_slider.blockSignals(True)
+        self.position_slider.setValue(round(self.seconds * 1000))
+        self.position_slider.blockSignals(False)
+        self.time_label.setText(f"{clock_text(self.seconds)} / {clock_text(self.total_duration)}")
+        self.canvas.position = self.seconds
+        self.canvas.update()
+        if self.tabs.currentIndex() == 0 and self.ready:
+            self.preview.update()
+
+    def media_status_changed(self, status):
+        if status == QMediaPlayer.EndOfMedia:
+            self.seconds = self.player.duration() / 1000
+            self.pause()
+
+    def audio_position_changed(self, milliseconds):
+        if self.playing:
+            self.seconds = milliseconds / 1000
+
+    def audio_duration_changed(self, milliseconds):
+        self.canvas.audio_duration = milliseconds / 1000
+        self.canvas.refresh()
+        self.position_slider.setRange(0, int(self.total_duration * 1000))
+
+    def load_audio(self, path):
+        self.pause()
+        self.music_path = path.resolve()
+        self.player.setSource(QUrl.fromLocalFile(str(self.music_path)))
+        self.audio_label.setText(f"Nhạc: {self.music_path.name}  ·  Đang đọc sóng âm…")
+        self.canvas.peaks = []
+        self.canvas.audio_duration = 0
+        self.seconds = 0
+        job = WaveformJob(self.music_path)
+        job.signals.ready.connect(self.wave_ready)
+        job.signals.failed.connect(self.wave_failed)
+        self.jobs.append(job)
+        QThreadPool.globalInstance().start(job)
+
+    def wave_ready(self, path, peaks, duration):
+        if str(self.music_path) != path:
+            return
+        self.canvas.peaks = peaks
+        self.canvas.audio_duration = duration
+        self.canvas.refresh()
+        self.audio_label.setText(f"Nhạc: {Path(path).name}  ·  {clock_text(duration)}")
+        self.position_slider.setRange(0, int(self.total_duration * 1000))
+
+    def wave_failed(self, path, error):
+        if str(self.music_path) == path:
+            self.audio_label.setText(f"Nhạc: {Path(path).name}  ·  Không đọc được sóng âm")
+            self.status.setText("Vẫn có thể nghe thử nếu codec phát nhạc hỗ trợ. " + error)
+
+    def import_audio(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Chọn nhạc", str(self.root), "Audio (*.mp3 *.wav *.ogg *.flac *.m4a);;Tất cả (*)")
+        if path:
+            self.load_audio(Path(path))
+            self.save_button.setText("Lưu JSON && áp dụng *")
+            self.status.setText("Đã chọn nhạc. Bấm Lưu để dùng lại ở lần mở sau.")
+
+    def confirm_discard(self):
+        if not self.project.dirty and self.music_path == self.persisted_music:
+            return True
+        answer = QMessageBox.question(self, "Thay đổi chưa lưu", "Lưu thay đổi trước khi tiếp tục?",
+                                      QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        if answer == QMessageBox.Cancel:
+            return False
+        return self.save() if answer == QMessageBox.Save else True
+
+    def import_lyrics(self):
+        if not self.confirm_discard():
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Chọn lời bình thường", str(self.root), "Lyric (*.txt *.lrc *.json)")
+        if not path:
+            return
+        try:
+            playback = self.config.get("playback", {})
+            project = TimingProject.open(Path(path), playback.get("default_line_seconds", 3), playback.get("default_type_seconds", 1.8))
+            self.pause()
+            self.project = project
+            self.project.saved_lines = []  # New source requires explicit persistence.
+            self.table.setRowCount(0)
+            self.select_row(0)
+            self.after_edit()
+            self.seek(0)
+        except Exception as error:
+            QMessageBox.warning(self, "Không mở được lyric", str(error))
+
+    def save(self):
+        try:
+            self.project.save()
+            update_file_config(self.config_path, {"lyrics": self.project.target, "music": self.music_path})
+            self.persisted_music = self.music_path
+            self.after_edit()
+            self.status.setText(f"Đã lưu {self.project.target} — thời gian được dùng ở lần mở tiếp theo.")
+            return True
+        except Exception as error:
+            self.project.saved_lines = []
+            QMessageBox.warning(self, "Chưa lưu được", str(error))
+            return False
+
+    def undo(self):
+        self.pause()
+        self.project.undo()
+        self.after_edit()
+
+    def redo(self):
+        self.pause()
+        self.project.redo()
+        self.after_edit()
+
+    def defaults(self):
+        if QMessageBox.question(self, "Thời gian mặc định", "Đặt lại thời gian tất cả câu theo cấu hình mặc định?") != QMessageBox.Yes:
+            return
+        self.pause()
+        self.project.checkpoint(self.project.lines)
+        playback = self.config.get("playback", {})
+        interval = playback.get("default_line_seconds", 3)
+        duration = playback.get("default_type_seconds", 1.8)
+        self.project.lines = [replace(line, at=i * interval, duration=duration) for i, line in enumerate(self.project.lines)]
+        self.after_edit()
+
+    def cue_selected(self):
+        self.numeric_edit(self.canvas.selection, 1, round(self.seconds, 3))
+
+    def listen_selected(self):
+        self.pause()
+        self.seek(self.project.lines[self.canvas.selection].at)
+        self.toggle_play()
+
+    def zoom(self, value):
+        self.canvas.pps = value
+        self.canvas.refresh()
+
+    def closeEvent(self, event):
+        self.pause()
+        if not self.confirm_discard():
+            event.ignore()
+            return
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.closing = True
+        QThreadPool.globalInstance().waitForDone()
+        if self.preview.background:
+            self.preview.background.close()
+        if self.ready:
+            import pygame as pg
+            pg.quit()
+        event.accept()
+
+
+def launch(config_path):
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    app.setStyleSheet(STYLE)
+    window = Studio(config_path)
+    window.showMaximized()
+    return app.exec()

@@ -1,12 +1,13 @@
 # Đường dẫn tương đối tính từ thư mục chứa file config.toml này.
 [files]
-background = "assets/tumblr_njjb6qCUq71sujz4so1_500-4x.gif" # Ảnh, GIF hoặc video: "assets/background.mp4"
-lyrics = "assets/lyrics.txt"        # Nhập lời bình thường, mỗi dòng một câu
-music = ""                          # Ví dụ: "assets/song.mp3"; để trống nếu chưa có
+background = "assets/Pinterest_pin-4x.gif" # Ảnh, GIF hoặc video: "assets/background.mp4"
+lyrics = "assets/lyrics.json"
+music = "assets/tiktok.mp3"
 
 [auto_code]
 enabled = true        # Tự biến lời bình thường thành code; false nếu đã tự viết code
 seed = "random"       # Mỗi lần mở / F5 một kiểu; đổi thành số (ví dụ 42) để cố định
+random_indent = true  # Lùi ra / thụt vào nhẹ 0–2 tab giữa các câu
 
 [window]
 title = "Lyric Code"
