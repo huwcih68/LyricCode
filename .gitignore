@@ -1,3 +1,24 @@
 .venv/
 __pycache__/
 *.pyc
+
+# Local tests
+/tests/
+
+# Personal backgrounds, audio, video and generated previews
+*.gif
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.mp4
+*.webm
+*.mkv
+*.mov
+*.avi
+*.m4v
+*.mp3
+*.wav
+*.ogg
+*.flac
+*.m4a
